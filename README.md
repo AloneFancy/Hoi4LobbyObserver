@@ -176,3 +176,14 @@ Timeouts and Steam errors are returned cleanly in the JSON response and shown in
 the webpage banner while keeping the last cached lobby snapshot if available. If
 Steam is not running or Steamworks initialization fails on startup, the server
 reports the error and exits with a non-zero code.
+
+## License
+
+This project's source code and web UI are licensed under the [MIT License](LICENSE).
+
+- **Third-party proprietary runtime:** `steam_api64.dll` is proprietary to
+  Valve Corporation and is governed by the Steamworks SDK License Agreement; it
+  is not covered by the MIT License and must not be redistributed without
+  Valve's permission.
+- **Disclaimer:** This is an unofficial community tool and is not affiliated
+  with or endorsed by Paradox Interactive or Valve Corporation.

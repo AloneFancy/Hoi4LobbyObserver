@@ -7,6 +7,7 @@ name = "hoi4lobby"
 version = "0.2.0"
 description = "Refreshable local web monitor for Hearts of Iron IV Steamworks lobbies"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = []
 
