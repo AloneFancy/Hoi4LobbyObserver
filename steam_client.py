@@ -1,0 +1,352 @@
+"""Minimal ctypes wrapper for Steamworks matchmaking on 64-bit Windows."""
+
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Final
+
+from parser import LobbyInfo, parse_lobby
+
+
+APP_ID: Final[int] = 394360
+WORLDWIDE_DISTANCE_FILTER: Final[int] = 3
+LOBBY_MATCH_LIST_CALLBACK_ID: Final[int] = 510
+LOBBY_DATA_KEY_BUFFER_SIZE: Final[int] = 256
+LOBBY_DATA_VALUE_BUFFER_SIZE: Final[int] = 8192
+
+
+class SteamworksError(RuntimeError):
+    """Raised when a Steamworks operation cannot be completed."""
+
+
+class SteamRequestTimeout(SteamworksError):
+    """Raised when Steam does not resolve a lobby-list request in time."""
+
+
+class _LobbyMatchListResult(ctypes.Structure):
+    _fields_ = [("lobbies_matching", ctypes.c_uint32)]
+
+
+class SteamClient:
+    """Owns the Steam API lifetime and provides lobby list queries."""
+
+    def __init__(self, timeout_seconds: float = 30.0) -> None:
+        if sys.platform != "win32":
+            raise SteamworksError("This Steamworks ctypes wrapper is for Windows only.")
+
+        search_dirs: list[Path] = [Path.cwd()]
+        if getattr(sys, "frozen", False):
+            search_dirs.append(Path(sys.executable).resolve().parent)
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            search_dirs.append(Path(meipass))
+        search_dirs.append(Path(__file__).resolve().parent)
+
+        appid_path = next(
+            (d / "steam_appid.txt" for d in search_dirs if (d / "steam_appid.txt").is_file()),
+            None,
+        )
+        if appid_path is None:
+            raise SteamworksError(
+                f"Missing steam_appid.txt in {search_dirs[0]} or beside the application."
+            )
+        # Steamworks reads steam_appid.txt from the process working directory.
+        if appid_path.parent != Path.cwd():
+            os.chdir(appid_path.parent)
+        try:
+            app_id_text = appid_path.read_text(encoding="ascii").strip()
+        except OSError as error:
+            raise SteamworksError(f"Could not read {appid_path}: {error}") from error
+        if app_id_text != str(APP_ID):
+            raise SteamworksError(
+                f"{appid_path} must contain {APP_ID}; found {app_id_text!r}."
+            )
+
+        dll_dirs: list[Path] = []
+        if getattr(sys, "frozen", False):
+            dll_dirs.append(Path(sys.executable).resolve().parent)
+        dll_dirs.append(Path(__file__).resolve().parent)
+        dll_dirs.append(Path.cwd())
+        if meipass:
+            dll_dirs.append(Path(meipass))
+
+        dll_path = next(
+            (d / "steam_api64.dll" for d in dll_dirs if (d / "steam_api64.dll").is_file()),
+            None,
+        )
+        if dll_path is None:
+            expected = dll_dirs[0] / "steam_api64.dll"
+            raise SteamworksError(
+                f"Missing {expected}. Copy steam_api64.dll beside the application."
+            )
+
+        try:
+            self._api = ctypes.CDLL(str(dll_path))
+        except OSError as error:
+            raise SteamworksError(f"Could not load {dll_path}: {error}") from error
+
+        self._timeout_seconds = timeout_seconds
+        self._initialized = False
+        try:
+            self._configure_functions()
+        except AttributeError as error:
+            raise SteamworksError(
+                f"{dll_path} does not export the expected Steamworks API symbols: {error}. "
+                "Use an unmodified 64-bit Steamworks SDK steam_api64.dll."
+            ) from error
+
+    def _resolve_first_export(self, *names: str):
+        for name in names:
+            if hasattr(self._api, name):
+                return getattr(self._api, name)
+        raise SteamworksError(
+            f"steam_api64.dll does not export any of: {', '.join(names)}."
+        )
+
+    def _configure_functions(self) -> None:
+        api = self._api
+        self._has_init_flat = hasattr(api, "SteamAPI_InitFlat")
+        self._has_init = hasattr(api, "SteamAPI_Init")
+        if self._has_init_flat:
+            api.SteamAPI_InitFlat.argtypes = [ctypes.POINTER(ctypes.c_char)]
+            api.SteamAPI_InitFlat.restype = ctypes.c_int
+        if self._has_init:
+            api.SteamAPI_Init.argtypes = []
+            api.SteamAPI_Init.restype = ctypes.c_bool
+        if not self._has_init_flat and not self._has_init:
+            raise SteamworksError(
+                "steam_api64.dll exports neither SteamAPI_InitFlat nor SteamAPI_Init."
+            )
+        api.SteamAPI_Shutdown.argtypes = []
+        api.SteamAPI_Shutdown.restype = None
+        api.SteamAPI_RunCallbacks.argtypes = []
+        api.SteamAPI_RunCallbacks.restype = None
+        api.SteamAPI_IsSteamRunning.argtypes = []
+        api.SteamAPI_IsSteamRunning.restype = ctypes.c_bool
+
+        self._get_matchmaking = self._resolve_first_export(
+            "SteamAPI_SteamMatchmaking_v009"
+        )
+        self._get_matchmaking.argtypes = []
+        self._get_matchmaking.restype = ctypes.c_void_p
+
+        self._get_utils = self._resolve_first_export(
+            "SteamAPI_SteamUtils_v011",
+            "SteamAPI_SteamUtils_v010",
+        )
+        self._get_utils.argtypes = []
+        self._get_utils.restype = ctypes.c_void_p
+
+        self._get_lobby_member_count = self._resolve_first_export(
+            "SteamAPI_ISteamMatchmaking_GetNumLobbyMembers",
+            "SteamAPI_ISteamMatchmaking_GetLobbyMemberCount",
+        )
+        self._get_lobby_member_count.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+        self._get_lobby_member_count.restype = ctypes.c_int
+
+        matchmaking_functions = {
+            "SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter": (
+                None,
+                [ctypes.c_void_p, ctypes.c_int],
+            ),
+            "SteamAPI_ISteamMatchmaking_RequestLobbyList": (
+                ctypes.c_uint64,
+                [ctypes.c_void_p],
+            ),
+            "SteamAPI_ISteamMatchmaking_GetLobbyByIndex": (
+                ctypes.c_uint64,
+                [ctypes.c_void_p, ctypes.c_int],
+            ),
+            "SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit": (
+                ctypes.c_int,
+                [ctypes.c_void_p, ctypes.c_uint64],
+            ),
+            "SteamAPI_ISteamMatchmaking_GetLobbyDataCount": (
+                ctypes.c_int,
+                [ctypes.c_void_p, ctypes.c_uint64],
+            ),
+            "SteamAPI_ISteamMatchmaking_GetLobbyDataByIndex": (
+                ctypes.c_bool,
+                [
+                    ctypes.c_void_p,
+                    ctypes.c_uint64,
+                    ctypes.c_int,
+                    ctypes.POINTER(ctypes.c_char),
+                    ctypes.c_int,
+                    ctypes.POINTER(ctypes.c_char),
+                    ctypes.c_int,
+                ],
+            ),
+        }
+        for name, (return_type, argument_types) in matchmaking_functions.items():
+            function = getattr(api, name)
+            function.argtypes = argument_types
+            function.restype = return_type
+
+        api.SteamAPI_ISteamUtils_IsAPICallCompleted.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+            ctypes.POINTER(ctypes.c_bool),
+        ]
+        api.SteamAPI_ISteamUtils_IsAPICallCompleted.restype = ctypes.c_bool
+        api.SteamAPI_ISteamUtils_GetAPICallResult.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_bool),
+        ]
+        api.SteamAPI_ISteamUtils_GetAPICallResult.restype = ctypes.c_bool
+
+    def initialize(self) -> None:
+        if not self._api.SteamAPI_IsSteamRunning():
+            raise SteamworksError("The Steam client is not running.")
+        if self._has_init_flat:
+            err_msg = ctypes.create_string_buffer(1024)
+            init_result = self._api.SteamAPI_InitFlat(err_msg)
+            if init_result != 0:
+                detail = err_msg.value.decode("utf-8", errors="replace").strip()
+                suffix = f" ({detail})" if detail else ""
+                raise SteamworksError(
+                    f"SteamAPI_InitFlat failed with code {init_result}{suffix}. "
+                    "Sign in to Steam and verify access to Hearts of Iron IV, then retry."
+                )
+        elif not self._api.SteamAPI_Init():
+            raise SteamworksError(
+                "SteamAPI_Init failed. Sign in to Steam and launch Hearts of Iron IV "
+                "at least once, then retry."
+            )
+        self._initialized = True
+        self._matchmaking = self._get_matchmaking()
+        self._utils = self._get_utils()
+        if not self._matchmaking or not self._utils:
+            self.close()
+            raise SteamworksError("Steamworks matchmaking or utilities interface is unavailable.")
+
+    def close(self) -> None:
+        if self._initialized:
+            self._api.SteamAPI_Shutdown()
+            self._initialized = False
+
+    def _ensure_connected(self) -> None:
+        if not self._api.SteamAPI_IsSteamRunning():
+            raise SteamworksError("The Steam client disconnected.")
+
+    def _start_lobby_list_request(self) -> int:
+        if not self._initialized:
+            raise SteamworksError("Steamworks has not been initialized.")
+        self._ensure_connected()
+
+        self._api.SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter(
+            self._matchmaking, WORLDWIDE_DISTANCE_FILTER
+        )
+        call_handle = self._api.SteamAPI_ISteamMatchmaking_RequestLobbyList(
+            self._matchmaking
+        )
+        if call_handle == 0:
+            raise SteamworksError("Steam did not accept the lobby-list request.")
+        return int(call_handle)
+
+    def _poll_lobby_list_once(self, call_handle: int) -> list[LobbyInfo] | None:
+        self._ensure_connected()
+        self._api.SteamAPI_RunCallbacks()
+        failed = ctypes.c_bool(False)
+        complete = self._api.SteamAPI_ISteamUtils_IsAPICallCompleted(
+            self._utils, call_handle, ctypes.byref(failed)
+        )
+        if not complete:
+            return None
+        if failed.value:
+            raise SteamworksError("Steam failed to resolve the lobby-list request.")
+        result = _LobbyMatchListResult()
+        failed.value = False
+        result_available = self._api.SteamAPI_ISteamUtils_GetAPICallResult(
+            self._utils,
+            call_handle,
+            ctypes.byref(result),
+            ctypes.sizeof(result),
+            LOBBY_MATCH_LIST_CALLBACK_ID,
+            ctypes.byref(failed),
+        )
+        if not result_available or failed.value:
+            raise SteamworksError("Steam returned an invalid lobby-list result.")
+        return [parse_lobby(self, i) for i in range(result.lobbies_matching)]
+
+    def query_lobbies_sync(self) -> list[LobbyInfo]:
+        call_handle = self._start_lobby_list_request()
+        deadline = time.monotonic() + self._timeout_seconds
+        while True:
+            lobbies = self._poll_lobby_list_once(call_handle)
+            if lobbies is not None:
+                return lobbies
+            if time.monotonic() >= deadline:
+                raise SteamRequestTimeout(
+                    f"Steam did not respond to the lobby-list request within "
+                    f"{self._timeout_seconds:g} seconds."
+                )
+            time.sleep(0.1)
+
+    async def query_lobbies(self) -> list[LobbyInfo]:
+        call_handle = self._start_lobby_list_request()
+        deadline = asyncio.get_running_loop().time() + self._timeout_seconds
+        while True:
+            lobbies = self._poll_lobby_list_once(call_handle)
+            if lobbies is not None:
+                return lobbies
+            if asyncio.get_running_loop().time() >= deadline:
+                raise SteamRequestTimeout(
+                    f"Steam did not respond to the lobby-list request within "
+                    f"{self._timeout_seconds:g} seconds."
+                )
+            await asyncio.sleep(0.1)
+
+    def get_lobby_id(self, index: int) -> int:
+        return int(
+            self._api.SteamAPI_ISteamMatchmaking_GetLobbyByIndex(
+                self._matchmaking, index
+            )
+        )
+
+    def get_lobby_member_count(self, lobby_id: int) -> int:
+        return int(self._get_lobby_member_count(self._matchmaking, lobby_id))
+
+    def get_lobby_member_limit(self, lobby_id: int) -> int:
+        return int(
+            self._api.SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit(
+                self._matchmaking, lobby_id
+            )
+        )
+
+    def get_lobby_data_count(self, lobby_id: int) -> int:
+        return int(
+            self._api.SteamAPI_ISteamMatchmaking_GetLobbyDataCount(
+                self._matchmaking, lobby_id
+            )
+        )
+
+    def get_lobby_data_by_index(self, lobby_id: int, index: int) -> tuple[str, str]:
+        key = ctypes.create_string_buffer(LOBBY_DATA_KEY_BUFFER_SIZE)
+        value = ctypes.create_string_buffer(LOBBY_DATA_VALUE_BUFFER_SIZE)
+        success = self._api.SteamAPI_ISteamMatchmaking_GetLobbyDataByIndex(
+            self._matchmaking,
+            lobby_id,
+            index,
+            key,
+            len(key),
+            value,
+            len(value),
+        )
+        if not success:
+            raise SteamworksError(
+                f"Could not read metadata item {index} from lobby {lobby_id}."
+            )
+        return (
+            key.value.decode("utf-8", errors="replace"),
+            value.value.decode("utf-8", errors="replace"),
+        )

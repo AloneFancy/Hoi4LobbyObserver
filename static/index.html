@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HOI4 Lobby Monitor</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #151b23;
+      --surface-elevated: #1c2430;
+      --surface-hover: #212b3a;
+      --border: #2a3444;
+      --border-strong: #3a475c;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --accent: #d4a74a;
+      --accent-soft: rgba(212, 167, 74, 0.14);
+      --ok: #3fb950;
+      --ok-soft: rgba(63, 185, 80, 0.14);
+      --warn: #d29922;
+      --warn-soft: rgba(210, 153, 34, 0.15);
+      --err: #f85149;
+      --err-soft: rgba(248, 81, 73, 0.15);
+      --blue: #58a6ff;
+      --blue-soft: rgba(88, 166, 255, 0.14);
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #17202d 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 24px 20px 48px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 1.55rem;
+      letter-spacing: 0.01em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .appid-pill {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(212, 167, 74, 0.35);
+      font-weight: 600;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .refresh-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .control-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    select, input[type="search"] {
+      background: var(--surface-elevated);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 0.875rem;
+      font-family: inherit;
+    }
+
+    select:focus, input[type="search"]:focus, button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--accent);
+      color: #11161d;
+      border: none;
+      border-radius: var(--radius);
+      padding: 9px 16px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: filter 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .btn-ghost {
+      background: var(--surface-elevated);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-ghost:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(17, 22, 29, 0.25);
+      border-top-color: #11161d;
+      border-radius: 50%;
+      display: none;
+      animation: spin 0.75s linear infinite;
+    }
+
+    .btn-primary.loading .spinner {
+      display: inline-block;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-size: 1.25rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+
+    .badge-ok { background: var(--ok-soft); color: var(--ok); border-color: rgba(63, 185, 80, 0.35); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); border-color: rgba(210, 153, 34, 0.35); }
+    .badge-err { background: var(--err-soft); color: var(--err); border-color: rgba(248, 81, 73, 0.35); }
+    .badge-blue { background: var(--blue-soft); color: var(--blue); border-color: rgba(88, 166, 255, 0.3); }
+    .badge-muted { background: rgba(139, 148, 158, 0.14); color: var(--text-muted); border-color: var(--border); }
+
+    .banner {
+      display: none;
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      border-radius: var(--radius);
+      font-size: 0.9rem;
+      border: 1px solid rgba(248, 81, 73, 0.4);
+      background: var(--err-soft);
+      color: #ffd8d6;
+    }
+
+    .banner.warn {
+      border-color: rgba(210, 153, 34, 0.4);
+      background: var(--warn-soft);
+      color: #fae5b2;
+    }
+
+    .banner.visible {
+      display: block;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      margin-bottom: 16px;
+    }
+
+    .search-wrap {
+      flex: 1 1 280px;
+      display: flex;
+    }
+
+    .search-wrap input {
+      width: 100%;
+    }
+
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-label input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
+    .table-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 0.9rem;
+    }
+
+    thead th {
+      background: var(--surface-elevated);
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    tbody tr.lobby-row {
+      border-bottom: 1px solid var(--border);
+      transition: background 0.12s ease;
+    }
+
+    tbody tr.lobby-row:hover {
+      background: var(--surface-hover);
+    }
+
+    tbody td {
+      padding: 12px 14px;
+      vertical-align: top;
+    }
+
+    .lobby-name {
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 3px;
+      word-break: break-word;
+    }
+
+    .lobby-sub {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      word-break: break-word;
+    }
+
+    .mono {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+
+    .checksum-cell {
+      max-width: 260px;
+    }
+
+    .checksum-short {
+      display: inline-block;
+      margin-bottom: 4px;
+    }
+
+    .checksum-full {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      word-break: break-all;
+      line-height: 1.35;
+    }
+
+    .player-cell {
+      min-width: 115px;
+    }
+
+    .player-count {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 5px;
+    }
+
+    .bar {
+      height: 6px;
+      width: 96px;
+      background: var(--surface-elevated);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--ok), var(--accent));
+      border-radius: 999px;
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .actions {
+      display: flex;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    tr.raw-row {
+      background: #10151c;
+      border-bottom: 1px solid var(--border);
+    }
+
+    tr.raw-row td {
+      padding: 12px 16px;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: minmax(150px, 220px) 1fr;
+      gap: 6px 14px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+
+    .meta-key {
+      color: var(--accent);
+      word-break: break-all;
+    }
+
+    .meta-val {
+      color: var(--text);
+      word-break: break-all;
+    }
+
+    .empty-state {
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 760px) {
+      .meta-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>
+          HOI4 Lobby Monitor
+          <span class="appid-pill">AppID 394360</span>
+        </h1>
+        <p class="subtitle">Worldwide Steamworks matchmaking lobby browser</p>
+      </div>
+      <div class="refresh-controls">
+        <label class="control-box" for="autoRefreshSelect">
+          Auto-refresh
+          <select id="autoRefreshSelect">
+            <option value="0">Off</option>
+            <option value="10">10s</option>
+            <option value="20" selected>20s</option>
+            <option value="30">30s</option>
+            <option value="60">60s</option>
+          </select>
+          <span id="countdownText" class="mono"></span>
+        </label>
+        <button id="refreshBtn" class="btn-primary" type="button">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="refreshBtnLabel">Refresh Now</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="banner" role="alert"></div>
+
+    <section class="stats-grid" aria-label="Summary">
+      <div class="stat-card">
+        <div class="stat-label">Status</div>
+        <div class="stat-value"><span id="statusBadge" class="badge badge-muted">Loading...</span></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Lobbies Shown</div>
+        <div class="stat-value" id="lobbiesCount">-</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Players in View</div>
+        <div class="stat-value" id="playersCount">-</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Last Updated</div>
+        <div class="stat-value" id="lastUpdated">-</div>
+      </div>
+    </section>
+
+    <section class="toolbar" aria-label="Filters">
+      <div class="search-wrap">
+        <input id="searchInput" type="search" placeholder="Search name, mod, version, checksum, or CSteamID...">
+      </div>
+      <div class="filter-group">
+        <label class="checkbox-label">
+          <input id="openOnlyCheckbox" type="checkbox">
+          No password
+        </label>
+        <label class="checkbox-label">
+          <input id="hasSlotsCheckbox" type="checkbox">
+          Has open slots
+        </label>
+        <label class="checkbox-label">
+          <input id="hideEmptyMetaCheckbox" type="checkbox">
+          Has metadata
+        </label>
+        <label>
+          Sort:
+          <select id="sortSelect">
+            <option value="players_desc">Players (high to low)</option>
+            <option value="players_asc">Players (low to high)</option>
+            <option value="name_asc">Name (A to Z)</option>
+            <option value="capacity_desc">Capacity (high to low)</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <main class="table-card">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Lobby</th>
+              <th>Players</th>
+              <th>Status &amp; Access</th>
+              <th>Version</th>
+              <th>Checksum</th>
+              <th>CSteamID</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="lobbyTableBody">
+            <tr>
+              <td colspan="7" class="empty-state">Querying Steamworks lobbies...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      lobbies: [],
+      fetchedAt: null,
+      durationMs: 0,
+      status: "loading",
+      error: null,
+      stale: false,
+      loading: false,
+      expandedIds: new Set(),
+      countdownSeconds: 20,
+      timerId: null,
+    };
+
+    const el = {
+      refreshBtn: document.getElementById("refreshBtn"),
+      refreshBtnLabel: document.getElementById("refreshBtnLabel"),
+      autoRefreshSelect: document.getElementById("autoRefreshSelect"),
+      countdownText: document.getElementById("countdownText"),
+      errorBanner: document.getElementById("errorBanner"),
+      statusBadge: document.getElementById("statusBadge"),
+      lobbiesCount: document.getElementById("lobbiesCount"),
+      playersCount: document.getElementById("playersCount"),
+      lastUpdated: document.getElementById("lastUpdated"),
+      searchInput: document.getElementById("searchInput"),
+      openOnlyCheckbox: document.getElementById("openOnlyCheckbox"),
+      hasSlotsCheckbox: document.getElementById("hasSlotsCheckbox"),
+      hideEmptyMetaCheckbox: document.getElementById("hideEmptyMetaCheckbox"),
+      sortSelect: document.getElementById("sortSelect"),
+      lobbyTableBody: document.getElementById("lobbyTableBody"),
+    };
+
+    function setLoading(isLoading) {
+      state.loading = isLoading;
+      el.refreshBtn.disabled = isLoading;
+      el.refreshBtn.classList.toggle("loading", isLoading);
+      el.refreshBtnLabel.textContent = isLoading ? "Refreshing..." : "Refresh Now";
+    }
+
+    function formatTime(isoString) {
+      if (!isoString) return "-";
+      const date = new Date(isoString);
+      if (Number.isNaN(date.getTime())) return isoString;
+      return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    function getFilteredLobbies() {
+      const query = el.searchInput.value.trim().toLowerCase();
+      const openOnly = el.openOnlyCheckbox.checked;
+      const hasSlots = el.hasSlotsCheckbox.checked;
+      const hideEmptyMeta = el.hideEmptyMetaCheckbox.checked;
+      const sortMode = el.sortSelect.value;
+
+      const filtered = state.lobbies.filter((lobby) => {
+        const meta = lobby.metadata || {};
+        if (openOnly && meta.password === "1") return false;
+        if (hasSlots && lobby.max_players > 0 && lobby.current_players >= lobby.max_players) return false;
+        if (hideEmptyMeta && Object.keys(meta).length === 0) return false;
+        if (query) {
+          const haystack = [
+            lobby.lobby_id,
+            meta.name || "",
+            meta.mod || "",
+            meta.desc || "",
+            meta.version || "",
+            meta.status || "",
+            meta.checksum || "",
+          ].join(" ").toLowerCase();
+          if (!haystack.includes(query)) return false;
+        }
+        return true;
+      });
+
+      filtered.sort((a, b) => {
+        const nameA = (a.metadata?.name || "").toLowerCase();
+        const nameB = (b.metadata?.name || "").toLowerCase();
+        if (sortMode === "players_asc") return a.current_players - b.current_players || b.max_players - a.max_players;
+        if (sortMode === "name_asc") return nameA.localeCompare(nameB);
+        if (sortMode === "capacity_desc") return b.max_players - a.max_players || b.current_players - a.current_players;
+        return b.current_players - a.current_players || b.max_players - a.max_players;
+      });
+
+      return filtered;
+    }
+
+    function makeBadge(text, className) {
+      const span = document.createElement("span");
+      span.className = `badge ${className}`;
+      span.textContent = text;
+      return span;
+    }
+
+    function renderSummary(filtered) {
+      el.statusBadge.className = "badge";
+      if (state.status === "ok") {
+        el.statusBadge.classList.add("badge-ok");
+        el.statusBadge.textContent = `Connected (${state.durationMs} ms)`;
+      } else if (state.status === "timeout") {
+        el.statusBadge.classList.add("badge-warn");
+        el.statusBadge.textContent = "Query Timeout";
+      } else if (state.status === "error") {
+        el.statusBadge.classList.add("badge-err");
+        el.statusBadge.textContent = "Steam Error";
+      } else {
+        el.statusBadge.classList.add("badge-muted");
+        el.statusBadge.textContent = "Connecting...";
+      }
+
+      if (state.error) {
+        el.errorBanner.textContent = state.stale
+          ? `${state.error} Showing last cached snapshot.`
+          : state.error;
+        el.errorBanner.className = `banner visible ${state.status === "timeout" ? "warn" : ""}`;
+      } else {
+        el.errorBanner.textContent = "";
+        el.errorBanner.className = "banner";
+      }
+
+      el.lobbiesCount.textContent = filtered.length === state.lobbies.length
+        ? `${state.lobbies.length}`
+        : `${filtered.length} / ${state.lobbies.length}`;
+
+      const totalPlayers = filtered.reduce((sum, item) => sum + (item.current_players || 0), 0);
+      el.playersCount.textContent = `${totalPlayers}`;
+      el.lastUpdated.textContent = formatTime(state.fetchedAt);
+    }
+
+    function renderTable() {
+      const filtered = getFilteredLobbies();
+      renderSummary(filtered);
+      el.lobbyTableBody.replaceChildren();
+
+      if (filtered.length === 0) {
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 7;
+        cell.className = "empty-state";
+        cell.textContent = state.lobbies.length === 0
+          ? "No active lobbies returned."
+          : "No lobbies match the current filters.";
+        row.appendChild(cell);
+        el.lobbyTableBody.appendChild(row);
+        return;
+      }
+
+      for (const lobby of filtered) {
+        const meta = lobby.metadata || {};
+        const row = document.createElement("tr");
+        row.className = "lobby-row";
+
+        // 1. Lobby name + mod/desc
+        const nameTd = document.createElement("td");
+        const titleDiv = document.createElement("div");
+        titleDiv.className = "lobby-name";
+        titleDiv.textContent = meta.name || "(no name metadata)";
+        nameTd.appendChild(titleDiv);
+
+        const modText = meta.mod || meta.desc || "";
+        if (modText) {
+          const subDiv = document.createElement("div");
+          subDiv.className = "lobby-sub";
+          subDiv.textContent = modText;
+          nameTd.appendChild(subDiv);
+        }
+        row.appendChild(nameTd);
+
+        // 2. Players
+        const playersTd = document.createElement("td");
+        playersTd.className = "player-cell";
+        const countDiv = document.createElement("div");
+        countDiv.className = "player-count";
+        countDiv.textContent = `${lobby.current_players} / ${lobby.max_players}`;
+        playersTd.appendChild(countDiv);
+
+        const bar = document.createElement("div");
+        bar.className = "bar";
+        const fill = document.createElement("div");
+        fill.className = "bar-fill";
+        const pct = lobby.max_players > 0
+          ? Math.min(100, Math.round((lobby.current_players / lobby.max_players) * 100))
+          : 0;
+        fill.style.width = `${pct}%`;
+        bar.appendChild(fill);
+        playersTd.appendChild(bar);
+        row.appendChild(playersTd);
+
+        // 3. Status & Access
+        const statusTd = document.createElement("td");
+        const tags = document.createElement("div");
+        tags.className = "tags";
+
+        if (meta.password === "1") {
+          tags.appendChild(makeBadge("Password", "badge-warn"));
+        } else if (meta.password === "0") {
+          tags.appendChild(makeBadge("Open", "badge-ok"));
+        }
+
+        if (meta.join_phase) {
+          tags.appendChild(
+            makeBadge(
+              meta.join_phase,
+              meta.join_phase.toLowerCase() === "running" ? "badge-blue" : "badge-muted"
+            )
+          );
+        }
+
+        if (tags.childElementCount === 0) {
+          tags.appendChild(makeBadge("No metadata", "badge-muted"));
+        }
+        statusTd.appendChild(tags);
+        row.appendChild(statusTd);
+
+        // 4. Version
+        const versionTd = document.createElement("td");
+        versionTd.className = "mono";
+        versionTd.textContent = meta.version || "-";
+        row.appendChild(versionTd);
+
+        // 5. Checksum
+        const checksumTd = document.createElement("td");
+        checksumTd.className = "checksum-cell";
+        const rawChecksum = meta.checksum || "";
+        if (!rawChecksum) {
+          checksumTd.classList.add("mono");
+          checksumTd.textContent = "-";
+        } else {
+          const parts = rawChecksum.split("|");
+          if (parts.length >= 2 && /^[0-9a-f]{4,}$/i.test(parts[1])) {
+            const shortCode = parts[1].slice(-4);
+            const shortBadge = makeBadge(shortCode, "badge-blue");
+            shortBadge.classList.add("mono", "checksum-short");
+            checksumTd.appendChild(shortBadge);
+          }
+          const fullDiv = document.createElement("div");
+          fullDiv.className = "checksum-full";
+          fullDiv.textContent = rawChecksum;
+          checksumTd.appendChild(fullDiv);
+        }
+        row.appendChild(checksumTd);
+
+        // 6. CSteamID
+        const idTd = document.createElement("td");
+        idTd.className = "mono";
+        idTd.textContent = lobby.lobby_id;
+        row.appendChild(idTd);
+
+        // 7. Actions
+        const actionsTd = document.createElement("td");
+        const actions = document.createElement("div");
+        actions.className = "actions";
+
+        const isExpanded = state.expandedIds.has(lobby.lobby_id);
+        const inspectBtn = document.createElement("button");
+        inspectBtn.type = "button";
+        inspectBtn.className = "btn-ghost";
+        inspectBtn.textContent = isExpanded ? "Hide Meta" : "Raw Meta";
+        inspectBtn.addEventListener("click", () => {
+          if (state.expandedIds.has(lobby.lobby_id)) {
+            state.expandedIds.delete(lobby.lobby_id);
+          } else {
+            state.expandedIds.add(lobby.lobby_id);
+          }
+          renderTable();
+        });
+        actions.appendChild(inspectBtn);
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn-ghost";
+        copyBtn.textContent = "Copy ID";
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(lobby.lobby_id);
+            copyBtn.textContent = "Copied";
+            setTimeout(() => { copyBtn.textContent = "Copy ID"; }, 1200);
+          } catch {
+            copyBtn.textContent = "Failed";
+          }
+        });
+        actions.appendChild(copyBtn);
+
+        actionsTd.appendChild(actions);
+        row.appendChild(actionsTd);
+        el.lobbyTableBody.appendChild(row);
+
+        if (isExpanded) {
+          const rawRow = document.createElement("tr");
+          rawRow.className = "raw-row";
+          const rawCell = document.createElement("td");
+          rawCell.colSpan = 7;
+
+          const entries = Object.entries(meta);
+          if (entries.length === 0) {
+            rawCell.textContent = "(no metadata)";
+          } else {
+            const grid = document.createElement("div");
+            grid.className = "meta-grid";
+            for (const [k, v] of entries) {
+              const keyEl = document.createElement("div");
+              keyEl.className = "meta-key";
+              keyEl.textContent = k;
+              const valEl = document.createElement("div");
+              valEl.className = "meta-val";
+              valEl.textContent = v;
+              grid.appendChild(keyEl);
+              grid.appendChild(valEl);
+            }
+            rawCell.appendChild(grid);
+          }
+          rawRow.appendChild(rawCell);
+          el.lobbyTableBody.appendChild(rawRow);
+        }
+      }
+    }
+
+    async function fetchLobbies(forceRefresh) {
+      if (state.loading) return;
+      setLoading(true);
+      try {
+        const response = await fetch(
+          forceRefresh ? "/api/lobbies?refresh=1" : "/api/lobbies",
+          { cache: "no-store" }
+        );
+        const data = await response.json();
+        state.lobbies = Array.isArray(data.lobbies) ? data.lobbies : [];
+        state.fetchedAt = data.fetched_at || null;
+        state.durationMs = data.duration_ms || 0;
+        state.status = data.status || (response.ok ? "ok" : "error");
+        state.error = data.error || null;
+        state.stale = Boolean(data.stale);
+      } catch (err) {
+        state.status = "error";
+        state.error = `Could not reach local server: ${err.message}`;
+        state.stale = state.lobbies.length > 0;
+      } finally {
+        setLoading(false);
+        resetCountdown();
+        renderTable();
+      }
+    }
+
+    function resetCountdown() {
+      const interval = Number(el.autoRefreshSelect.value);
+      state.countdownSeconds = interval;
+      updateCountdownLabel();
+    }
+
+    function updateCountdownLabel() {
+      const interval = Number(el.autoRefreshSelect.value);
+      if (interval <= 0) {
+        el.countdownText.textContent = "";
+      } else {
+        el.countdownText.textContent = `(${state.countdownSeconds}s)`;
+      }
+    }
+
+    function startCountdownTimer() {
+      if (state.timerId !== null) clearInterval(state.timerId);
+      state.timerId = setInterval(() => {
+        const interval = Number(el.autoRefreshSelect.value);
+        if (interval <= 0 || state.loading) return;
+        state.countdownSeconds -= 1;
+        if (state.countdownSeconds <= 0) {
+          fetchLobbies(true);
+        } else {
+          updateCountdownLabel();
+        }
+      }, 1000);
+    }
+
+    el.refreshBtn.addEventListener("click", () => fetchLobbies(true));
+    el.autoRefreshSelect.addEventListener("change", resetCountdown);
+    el.searchInput.addEventListener("input", renderTable);
+    el.openOnlyCheckbox.addEventListener("change", renderTable);
+    el.hasSlotsCheckbox.addEventListener("change", renderTable);
+    el.hideEmptyMetaCheckbox.addEventListener("change", renderTable);
+    el.sortSelect.addEventListener("change", renderTable);
+
+    resetCountdown();
+    startCountdownTimer();
+    fetchLobbies(false);
+  </script>
+</body>
+</html>

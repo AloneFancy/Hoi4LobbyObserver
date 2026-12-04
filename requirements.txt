@@ -1,0 +1,1 @@
+# Uses only the Python standard library. Place steam_api64.dll beside these files.

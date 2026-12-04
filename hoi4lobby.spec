@@ -1,0 +1,39 @@
+# -*- mode: python ; coding: utf-8 -*-
+from pathlib import Path
+
+project_root = Path(SPECPATH)
+
+a = Analysis(
+    [str(project_root / "main.py")],
+    pathex=[str(project_root)],
+    binaries=[],
+    datas=[(str(project_root / "static" / "index.html"), "static")],
+    hiddenimports=["parser", "steam_client", "web_server"],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="hoi4lobby",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=True,
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="hoi4lobby",
+)

@@ -1,0 +1,178 @@
+# HOI4 Lobby Monitor
+
+Query and monitor worldwide Hearts of Iron IV (Steam AppID `394360`) multiplayer
+lobbies using Steamworks matchmaking.
+
+## Requirements
+
+- Windows 64-bit
+- Python 3.11+
+- The Steam desktop client, signed in
+- Steamworks SDK runtime file `steam_api64.dll`
+
+## End-to-end setup and usage
+
+### 1. Prepare Steam
+
+Install the Steam desktop client, **sign in** to an active Steam account, and
+make sure that account owns or has access to Hearts of Iron IV (AppID `394360`).
+Keep Steam running and online (not in Offline Mode) while using the monitor.
+
+### 2. Install Python
+
+Install **64-bit** Python 3.11 or newer. In PowerShell, check that Python is
+64-bit (`True`):
+
+```powershell
+python --version
+python -c "import sys; print(sys.maxsize > 2**32)"
+```
+
+### 3. Obtain and verify `steam_api64.dll`
+
+Download the Steamworks SDK from the official Steamworks partner site (access
+may require a Steamworks partner account). In the extracted SDK, locate the
+64-bit redistributable:
+
+```text
+steamworks_sdk_<version>\sdk\redistributable_bin\win64\steam_api64.dll
+```
+
+Copy `steam_api64.dll` into this project folder, beside `main.py` (or beside
+`hoi4lobby.exe` when using the standalone build).
+
+Important requirements for `steam_api64.dll`:
+
+- **Steam must be signed in and running locally:** `steam_api64.dll` does not
+  connect directly to Steam servers by itself — it communicates over local IPC
+  with the running Steam desktop client on your PC. If Steam is closed, signed
+  out, or still logging in, initialization fails.
+- **Account access to AppID `394360`:** The signed-in Steam account must have
+  permission to access Hearts of Iron IV (AppID `394360`); otherwise
+  `SteamAPI_InitFlat` / `SteamAPI_Init` will fail.
+- **Must be an unmodified, Valve-signed 64-bit DLL:** Always use the official
+  64-bit `win64\steam_api64.dll` from the Steamworks SDK (or an unmodified,
+  Steam-verified game install). Never use 32-bit `steam_api.dll`, random
+  third-party DLL downloads, or modified/proxy DLLs (which can fail digital
+  signature checks with `HashMismatch`, hang on load, or pop up
+  `"An error has occured"`). Verify the signature in PowerShell:
+
+  ```powershell
+  Get-AuthenticodeSignature .\steam_api64.dll | Format-List Status, SignerCertificate
+  ```
+
+  `Status` must **not** be `HashMismatch`.
+- **Architecture must match Python:** `steam_api64.dll` is 64-bit (`x64`), so
+  it only loads in 64-bit Python / 64-bit Windows builds.
+- **`steam_appid.txt` must sit alongside the app:** `steam_appid.txt` must
+  contain only `394360` so Steamworks binds the process to HOI4 when launched
+  outside Steam.
+- **SDK version compatibility:** Tested with Steamworks SDK `1.65`
+  (`SteamAPI_InitFlat`, `SteamAPI_SteamUtils_v011`,
+  `SteamAPI_ISteamMatchmaking_GetNumLobbyMembers`) and includes fallbacks for
+  older SDKs (`SteamAPI_Init`, `SteamAPI_SteamUtils_v010`).
+- **Query limits & distribution:** Steam matchmaking returns up to 50 lobbies
+  per unfiltered worldwide request. `steam_api64.dll` is proprietary to Valve —
+  do not commit or redistribute it without following Valve's Steamworks SDK
+  terms.
+
+### 4. Check the project files
+
+Open PowerShell in the folder containing `main.py` and confirm the required
+files are present:
+
+```powershell
+Get-ChildItem main.py, web_server.py, steam_client.py, parser.py, static/index.html, steam_appid.txt, steam_api64.dll
+Get-Content steam_appid.txt
+```
+
+`steam_appid.txt` must contain only `394360`. It is already included with the
+project; do not rename it or put it in a different folder.
+
+### 5. Install project requirements
+
+From the project folder, run:
+
+```powershell
+py -3.11 -m pip install -r requirements.txt
+```
+
+The monitor uses only Python's standard library, so this step does not install
+a Python Steamworks wrapper.
+
+### 6. Start the web monitor
+
+Make sure Steam is running and signed in, then run:
+
+```powershell
+python main.py
+```
+
+By default, the server listens on `http://127.0.0.1:8000`. Open that URL in your browser (or pass `--open` to launch it automatically):
+
+```powershell
+python main.py --open
+```
+
+Optional flags:
+
+- `--host 127.0.0.1` — host interface to bind
+- `--port 8000` — port to listen on (use `0` for an ephemeral port)
+- `--open` — open the webpage automatically on startup
+
+Press **Ctrl+C** in the terminal to stop the server.
+
+### 7. Refresh and inspect lobbies
+
+- Click **Refresh Now** (or reload the page) to query Steamworks immediately, or choose an **Auto-refresh** interval (`Off`, `10s`, `20s`, `30s`, `60s`).
+- Filter lobbies by name, mod, description, version, checksum, `CSteamID`, password lock, or open slots.
+- Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
+
+## Troubleshooting
+
+- **Missing `steam_api64.dll`:** copy the SDK's 64-bit redistributable into the
+  same folder as `main.py` (or `hoi4lobby.exe`).
+- **`"An error has occured"` or hang on startup:** your `steam_api64.dll` is
+  likely modified or corrupted (`HashMismatch` in `Get-AuthenticodeSignature`).
+  Replace it with a genuine `win64\steam_api64.dll` from the Steamworks SDK.
+- **Steam client is not running:** start Steam, sign in, and make sure it is not
+  in Offline Mode, then restart the monitor.
+- **`SteamAPI_InitFlat` / `SteamAPI_Init` failed:** verify the signed-in account
+  can access AppID `394360`, `steam_appid.txt` contains `394360`, and the Steam
+  client is running and signed in.
+- **Query timeout:** check Steam connectivity. The monitor reports the timeout
+  and surfaces it in the web banner while keeping the last cached snapshot.
+- **No lobbies found:** zero results may mean no matching public lobbies are
+  available at that time; it does not necessarily mean the monitor failed.
+
+## Standalone Packaging
+
+This project can be packaged as a standalone Python package (`pyproject.toml`)
+or built into a standalone Windows folder (`dist\hoi4lobby\hoi4lobby.exe`) using
+`build_standalone.ps1`:
+
+```powershell
+.\build_standalone.ps1
+```
+
+Place `steam_api64.dll` and `steam_appid.txt` alongside `hoi4lobby.exe` (the
+build script copies them automatically when present) and run `hoi4lobby.exe --open`.
+See [TODO.md](TODO.md) for the roadmap to deploy this online with Steam web sign-in.
+
+## Behavior
+
+The local HTTP server initializes Steamworks on a dedicated worker thread,
+requests worldwide lobbies using `k_ELobbyDistanceFilterWorldwide` (value `3`),
+and pumps Steam callbacks while waiting up to 30 seconds for `LobbyMatchList_t`.
+
+Endpoints:
+
+- `GET /` — serves the refreshable lobby monitor webpage (`static/index.html`)
+- `GET /api/lobbies` — returns the cached lobby snapshot as JSON (or queries Steamworks if none is cached yet); pass `?refresh=1` to force a live Steamworks query
+- `POST /api/refresh` — forces a live Steamworks query and returns JSON
+- `GET /api/health` — returns `{"status": "ok"}`
+
+Timeouts and Steam errors are returned cleanly in the JSON response and shown in
+the webpage banner while keeping the last cached lobby snapshot if available. If
+Steam is not running or Steamworks initialization fails on startup, the server
+reports the error and exits with a non-zero code.
