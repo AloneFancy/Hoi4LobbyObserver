@@ -504,10 +504,22 @@
       <div class="search-wrap">
         <input id="searchInput" type="search" placeholder="Search name, mod, version, checksum, or CSteamID...">
       </div>
-      <div class="filter-group">
-        <label class="checkbox-label">
-          <input id="openOnlyCheckbox" type="checkbox">
-          No password
+      <div class="filter-group" aria-label="Status and access filters">
+        <label>
+          Status:
+          <select id="statusFilter">
+            <option value="all">Any status</option>
+            <option value="missing">No status</option>
+          </select>
+        </label>
+        <label>
+          Access:
+          <select id="accessFilter">
+            <option value="all">Any access</option>
+            <option value="open">Open</option>
+            <option value="password">Password</option>
+            <option value="unknown">Unknown</option>
+          </select>
         </label>
         <label class="checkbox-label">
           <input id="hasSlotsCheckbox" type="checkbox">
@@ -574,11 +586,12 @@
       countdownText: document.getElementById("countdownText"),
       errorBanner: document.getElementById("errorBanner"),
       statusBadge: document.getElementById("statusBadge"),
+      statusFilter: document.getElementById("statusFilter"),
+      accessFilter: document.getElementById("accessFilter"),
       lobbiesCount: document.getElementById("lobbiesCount"),
       playersCount: document.getElementById("playersCount"),
       lastUpdated: document.getElementById("lastUpdated"),
       searchInput: document.getElementById("searchInput"),
-      openOnlyCheckbox: document.getElementById("openOnlyCheckbox"),
       hasSlotsCheckbox: document.getElementById("hasSlotsCheckbox"),
       hideEmptyMetaCheckbox: document.getElementById("hideEmptyMetaCheckbox"),
       sortSelect: document.getElementById("sortSelect"),
@@ -601,14 +614,24 @@
 
     function getFilteredLobbies() {
       const query = el.searchInput.value.trim().toLowerCase();
-      const openOnly = el.openOnlyCheckbox.checked;
+      const statusFilter = el.statusFilter.value;
+      const accessFilter = el.accessFilter.value;
       const hasSlots = el.hasSlotsCheckbox.checked;
       const hideEmptyMeta = el.hideEmptyMetaCheckbox.checked;
       const sortMode = el.sortSelect.value;
 
       const filtered = state.lobbies.filter((lobby) => {
         const meta = lobby.metadata || {};
-        if (openOnly && meta.password === "1") return false;
+        const joinPhase = typeof meta.join_phase === "string" ? meta.join_phase.trim() : "";
+        if (statusFilter === "missing" && joinPhase) return false;
+        if (statusFilter.startsWith("status:") && joinPhase !== statusFilter.slice(7)) return false;
+        if (statusFilter.startsWith("not-status:") && joinPhase === statusFilter.slice("not-status:".length)) return false;
+        const access = meta.password === "0"
+          ? "open"
+          : meta.password === "1"
+            ? "password"
+            : "unknown";
+        if (accessFilter !== "all" && access !== accessFilter) return false;
         if (hasSlots && lobby.max_players > 0 && lobby.current_players >= lobby.max_players) return false;
         if (hideEmptyMeta && Object.keys(meta).length === 0) return false;
         if (query) {
@@ -636,6 +659,28 @@
       });
 
       return filtered;
+    }
+
+    function updateStatusFilterOptions() {
+      const selectedValue = el.statusFilter.value || "all";
+      const phases = [...new Set(
+        state.lobbies
+          .map((lobby) => lobby.metadata?.join_phase)
+          .filter((phase) => typeof phase === "string" && phase.trim())
+          .map((phase) => phase.trim())
+      )].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+
+      el.statusFilter.replaceChildren(
+        new Option("Any status", "all"),
+        new Option("No status", "missing"),
+        ...phases.flatMap((phase) => [
+          new Option(phase, `status:${phase}`),
+          new Option(`Not ${phase}`, `not-status:${phase}`)
+        ])
+      );
+      if ([...el.statusFilter.options].some((option) => option.value === selectedValue)) {
+        el.statusFilter.value = selectedValue;
+      }
     }
 
     function makeBadge(text, className) {
@@ -878,6 +923,7 @@
         );
         const data = await response.json();
         state.lobbies = Array.isArray(data.lobbies) ? data.lobbies : [];
+        updateStatusFilterOptions();
         state.fetchedAt = data.fetched_at || null;
         state.durationMs = data.duration_ms || 0;
         state.status = data.status || (response.ok ? "ok" : "error");
@@ -926,7 +972,8 @@
     el.refreshBtn.addEventListener("click", () => fetchLobbies(true));
     el.autoRefreshSelect.addEventListener("change", resetCountdown);
     el.searchInput.addEventListener("input", renderTable);
-    el.openOnlyCheckbox.addEventListener("change", renderTable);
+    el.statusFilter.addEventListener("change", renderTable);
+    el.accessFilter.addEventListener("change", renderTable);
     el.hasSlotsCheckbox.addEventListener("change", renderTable);
     el.hideEmptyMetaCheckbox.addEventListener("change", renderTable);
     el.sortSelect.addEventListener("change", renderTable);

@@ -125,7 +125,7 @@ Press **Ctrl+C** in the terminal to stop the server.
 ### 7. Refresh and inspect lobbies
 
 - Click **Refresh Now** (or reload the page) to query Steamworks immediately, or choose an **Auto-refresh** interval (`Off`, `10s`, `20s`, `30s`, `60s`).
-- Filter lobbies by name, mod, description, version, checksum, `CSteamID`, password lock, or open slots.
+- Filter lobbies by name, mod, description, version, checksum, `CSteamID`, join phase (including excluding a phase), access (open/password/unknown), or open slots.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
 ## Troubleshooting
