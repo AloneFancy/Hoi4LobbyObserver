@@ -1,10 +1,11 @@
-"""Local HTTP server and serialized Steamworks worker for the HOI4 lobby web UI."""
+"""Local HTTP server and serialized Steamworks worker for the configured game."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import datetime, timezone
+from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -51,6 +52,8 @@ class LobbyService:
         self._requests: queue.Queue[Future[dict[str, Any]] | None] = queue.Queue()
         self._inflight: Future[dict[str, Any]] | None = None
         self._snapshot: dict[str, Any] | None = None
+        self._game_name: str | None = None
+        self._app_id: int | None = None
         self._ready = threading.Event()
         self._startup_error: BaseException | None = None
         self._closed = False
@@ -63,6 +66,14 @@ class LobbyService:
     @property
     def index_path(self) -> Path:
         return self._static_index_path
+
+    @property
+    def game_name(self) -> str:
+        return self._game_name or "Configured game"
+
+    @property
+    def app_id(self) -> int | None:
+        return self._app_id
 
     def start(self) -> None:
         self._worker.start()
@@ -98,6 +109,8 @@ class LobbyService:
         client: SteamClient | None = None
         try:
             client = self._client_factory()
+            self._game_name = client.game_name
+            self._app_id = client.app_id
             client.initialize()
         except BaseException as error:  # noqa: BLE001 - propagate exact startup failure
             self._startup_error = error
@@ -142,7 +155,7 @@ class LobbyService:
             duration_ms = round((time.perf_counter() - started) * 1000)
             return {
                 "status": "timeout",
-                "error": str(error),
+                "error": f"{client.game_name}: {error}",
                 "count": len(previous_lobbies),
                 "lobbies": list(previous_lobbies),
                 "fetched_at": (
@@ -157,7 +170,7 @@ class LobbyService:
             duration_ms = round((time.perf_counter() - started) * 1000)
             return {
                 "status": "error",
-                "error": str(error),
+                "error": f"{client.game_name}: {error}",
                 "count": len(previous_lobbies),
                 "lobbies": list(previous_lobbies),
                 "fetched_at": (
@@ -220,13 +233,18 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
     def _serve_index(self) -> None:
         index_path = self.server.service.index_path
         try:
-            body = index_path.read_bytes()
+            page = index_path.read_text(encoding="utf-8")
         except OSError as error:
             self._send_json(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 {"error": f"Could not load UI template: {error}"},
             )
             return
+        body = (
+            page.replace("__GAME_NAME__", escape(self.server.service.game_name))
+            .replace("__APP_ID__", str(self.server.service.app_id or ""))
+            .encode("utf-8")
+        )
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

@@ -3,6 +3,10 @@
 Query and monitor worldwide Hearts of Iron IV (Steam AppID `394360`) multiplayer
 lobbies using Steamworks matchmaking.
 
+For guidance on adapting this monitor to another compatible Paradox game, see
+[Adapting this project to another game](#adapting-this-project-to-another-game)
+near the end of this document.
+
 ## Requirements
 
 - Windows 64-bit
@@ -67,6 +71,8 @@ Important requirements for `steam_api64.dll`:
 - **`steam_appid.txt` must sit alongside the app:** `steam_appid.txt` must
   contain only `394360` so Steamworks binds the process to HOI4 when launched
   outside Steam.
+- **`game_name.txt` must sit alongside `steam_appid.txt`:** it contains the
+  displayed game title used in the webpage, startup output, and errors.
 - **SDK version compatibility:** Tested with Steamworks SDK `1.65`
   (`SteamAPI_InitFlat`, `SteamAPI_SteamUtils_v011`,
   `SteamAPI_ISteamMatchmaking_GetNumLobbyMembers`) and includes fallbacks for
@@ -82,12 +88,17 @@ Open PowerShell in the folder containing `main.py` and confirm the required
 files are present:
 
 ```powershell
-Get-ChildItem main.py, web_server.py, steam_client.py, parser.py, static/index.html, steam_appid.txt, steam_api64.dll
+Get-ChildItem main.py, web_server.py, steam_client.py, parser.py, static/index.html, steam_appid.txt, game_name.txt, steam_api64.dll
 Get-Content steam_appid.txt
+Get-Content game_name.txt
 ```
 
-`steam_appid.txt` must contain only `394360`. It is already included with the
-project; do not rename it or put it in a different folder.
+`steam_appid.txt` must contain only `394360` for the HOI4 configuration. It is
+already included with the project; do not rename it or put it in a different
+folder.
+`game_name.txt` contains `Hearts of Iron IV` and is used in the webpage title,
+startup output, and errors so the monitored game is clear. Both files are read
+from the same configuration directory.
 
 ### 5. Install project requirements
 
@@ -157,8 +168,9 @@ or built into a standalone Windows folder (`dist\hoi4lobby\hoi4lobby.exe`) using
 .\build_standalone.ps1
 ```
 
-Place `steam_api64.dll` and `steam_appid.txt` alongside `hoi4lobby.exe` (the
-build script copies them automatically when present) and run `hoi4lobby.exe --open`.
+Place `steam_api64.dll`, `steam_appid.txt`, and `game_name.txt` alongside
+`hoi4lobby.exe` (the build script copies the two configuration files) and run
+`hoi4lobby.exe --open`.
 See [TODO.md](TODO.md) for the roadmap to deploy this online with Steam web sign-in.
 
 ## Behavior
@@ -187,6 +199,87 @@ Timeouts and Steam errors are returned cleanly in the JSON response and shown in
 the webpage banner while keeping the last cached lobby snapshot if available. If
 Steam is not running or Steamworks initialization fails on startup, the server
 reports the error and exits with a non-zero code.
+
+## Adapting this project to another game
+
+The monitor can be adapted for another Paradox game if that game exposes its
+lobbies through compatible Steamworks matchmaking APIs. Compatibility is not
+guaranteed: games may use different lobby metadata, filters, join protocols, or
+Steamworks behavior. Treat this as a porting guide, not a promise that changing
+the AppID alone will work.
+
+### 1. Confirm Steamworks lobby compatibility
+
+Before changing the project, check that the target game:
+
+- Has a Steam AppID and uses Steamworks matchmaking lobbies.
+- Returns the lobbies you want through the worldwide
+  `RequestLobbyList`/`LobbyMatchList_t` flow used here.
+- Uses the Steamworks lobby ID and member-count APIs supported by this client.
+- Can be initialized with the target AppID by a Steam client signed in to an
+  account with access to that game.
+
+Run the monitor and inspect **Raw Meta** on representative lobbies. Confirm that
+the results contain useful lobby data and determine which keys identify the
+lobby name, version, password/access, game phase, checksum/mods, and any
+published host Steam ID. Do not assume another title uses HOI4's metadata keys.
+
+### 2. Change the Steam AppID
+
+Use the target game's actual Steam AppID; do not guess it. Replace the contents
+of `steam_appid.txt` with that numeric AppID. `steam_client.py` reads and
+validates this file at startup; there is no separate AppID constant to change.
+Keep the filename and its existing lookup behavior unchanged.
+
+The signed-in account must own or otherwise have access to the target game for
+Steamworks initialization to succeed. The initialization error reports the
+configured AppID, so it does not need game-specific edits.
+
+### 3. Map the target game's lobby metadata
+
+The parser preserves lobby metadata as key/value pairs, so the raw values can
+already be inspected. The webpage, however, expects HOI4-style keys including
+`name`, `version`, `checksum`, `desc`, `status`, `password`, `join_phase`, and
+`CSTEAMID`.
+
+If the target game uses different keys, update the corresponding reads and
+labels in `static/index.html`. In particular, review the lobby name, version,
+checksum, status/access filters, search fields, and host ID fallback. If the
+game does not publish an equivalent value, make that field optional or remove
+that game-specific display/filter rather than presenting unrelated metadata as
+if it had the same meaning.
+
+`GetLobbyOwner` is queried through Steamworks independently of the metadata and
+is preferred for the Host profile link. It may return `0` until the local Steam
+client has joined or connected to a lobby; retain an appropriate fallback or
+show that the owner is unavailable.
+
+### 4. Verify the join link separately
+
+The current UI uses HOI4's Steam URI, `steam://joinlobby/<AppID>/...`, with the
+AppID read from `steam_appid.txt`. Confirm the target game's supported join URI
+and required parameters before enabling this action. Update the URI construction
+in `makeJoinLobbyLink` in `static/index.html` if the target title uses a
+different format; if it has no compatible join URI, remove or disable the
+clickable join action. Test the link with Steam installed and the target game
+available—the URI is a request to Steam, not a guarantee that the game will
+accept the lobby.
+
+### 5. Update setup text and validate
+
+Set `steam_appid.txt` to the target AppID and `game_name.txt` to the displayed
+game title. The monitor uses these values in Steamworks initialization errors,
+startup output, the webpage title, and the join link. Replace any remaining
+HOI4-specific instructions and examples in this README with the target game's
+details. If making a distributable build, also consider updating package and
+executable names in `pyproject.toml`, `hoi4lobby.spec`, and
+`build_standalone.ps1`; those names do not affect lobby querying.
+
+Then verify the port in stages: confirm both configuration files contain the
+target AppID and game title, start with Steam signed in to an account with game
+access, refresh the lobby list, inspect raw metadata, check the displayed fields
+and owner behavior, and test the join URI. A successful HOI4 query alone does
+not establish compatibility with another game.
 
 ## License
 

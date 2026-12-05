@@ -1,4 +1,4 @@
-"""Serve the Hearts of Iron IV lobby monitor as a refreshable local webpage."""
+"""Serve a configured Steam game's lobbies as a refreshable local webpage."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ DEFAULT_PORT = 8000
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Serve the Hearts of Iron IV lobby monitor webpage."
+        description="Serve the configured Steam game's lobby monitor webpage."
     )
     parser.add_argument(
         "--host",
@@ -51,7 +51,10 @@ def main(argv: list[str] | None = None) -> int:
         service.start()
         server = LobbyHTTPServer((args.host, args.port), service)
         url = f"http://{args.host}:{server.server_port}"
-        print(f"HOI4 Lobby Monitor running at {url} (Ctrl+C to stop).")
+        print(
+            f"{service.game_name} Lobby Monitor running at {url} "
+            f"(AppID {service.app_id}; Ctrl+C to stop)."
+        )
         should_open = args.open or (
             getattr(sys, "frozen", False) and not args.no_open and len(raw_argv) == 0
         )
@@ -63,10 +66,10 @@ def main(argv: list[str] | None = None) -> int:
         print("\nStopped.")
         return 0
     except SteamworksError as error:
-        print(f"Steamworks error: {error}", file=sys.stderr)
+        print(f"Steamworks error for {service.game_name}: {error}", file=sys.stderr)
         return 1
     except OSError as error:
-        print(f"Server error: {error}", file=sys.stderr)
+        print(f"Server error for {service.game_name}: {error}", file=sys.stderr)
         return 1
     finally:
         if server is not None:

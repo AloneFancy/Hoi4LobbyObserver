@@ -13,7 +13,6 @@ from typing import Final
 from parser import LobbyInfo, parse_lobby
 
 
-APP_ID: Final[int] = 394360
 WORLDWIDE_DISTANCE_FILTER: Final[int] = 3
 LOBBY_MATCH_LIST_CALLBACK_ID: Final[int] = 510
 LOBBY_DATA_KEY_BUFFER_SIZE: Final[int] = 256
@@ -62,10 +61,27 @@ class SteamClient:
             app_id_text = appid_path.read_text(encoding="ascii").strip()
         except OSError as error:
             raise SteamworksError(f"Could not read {appid_path}: {error}") from error
-        if app_id_text != str(APP_ID):
+        if not app_id_text.isascii() or not app_id_text.isdecimal():
             raise SteamworksError(
-                f"{appid_path} must contain {APP_ID}; found {app_id_text!r}."
+                f"{appid_path} must contain a numeric Steam AppID; found {app_id_text!r}."
             )
+        app_id = int(app_id_text)
+        if not 0 < app_id <= 0xFFFFFFFF:
+            raise SteamworksError(
+                f"{appid_path} must contain a positive 32-bit Steam AppID; "
+                f"found {app_id_text!r}."
+            )
+        self.app_id = app_id
+        game_name_path = appid_path.with_name("game_name.txt")
+        try:
+            game_name = game_name_path.read_text(encoding="utf-8-sig").strip()
+        except OSError as error:
+            raise SteamworksError(
+                f"Could not read game name from {game_name_path}: {error}"
+            ) from error
+        if not game_name:
+            raise SteamworksError(f"{game_name_path} must contain the game name.")
+        self.game_name = game_name
 
         dll_dirs: list[Path] = []
         if getattr(sys, "frozen", False):
@@ -219,12 +235,13 @@ class SteamClient:
                 suffix = f" ({detail})" if detail else ""
                 raise SteamworksError(
                     f"SteamAPI_InitFlat failed with code {init_result}{suffix}. "
-                    "Sign in to Steam and verify access to Hearts of Iron IV, then retry."
+                    f"Sign in to Steam and verify access to {self.game_name} "
+                    f"(AppID {self.app_id}), then retry."
                 )
         elif not self._api.SteamAPI_Init():
             raise SteamworksError(
-                "SteamAPI_Init failed. Sign in to Steam and launch Hearts of Iron IV "
-                "at least once, then retry."
+                f"SteamAPI_Init failed. Sign in to Steam and verify access to "
+                f"{self.game_name} (AppID {self.app_id}), then retry."
             )
         self._initialized = True
         self._matchmaking = self._get_matchmaking()

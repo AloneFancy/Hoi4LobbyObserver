@@ -22,6 +22,7 @@ Write-Host "Building standalone bundle with PyInstaller..."
 
 $DistDir = Join-Path $ProjectRoot "dist\hoi4lobby"
 Copy-Item (Join-Path $ProjectRoot "steam_appid.txt") $DistDir -Force
+Copy-Item (Join-Path $ProjectRoot "game_name.txt") $DistDir -Force
 Copy-Item (Join-Path $ProjectRoot "README.md") $DistDir -Force
 Copy-Item (Join-Path $ProjectRoot "TODO.md") $DistDir -Force
 Copy-Item (Join-Path $ProjectRoot "LICENSE") $DistDir -Force
