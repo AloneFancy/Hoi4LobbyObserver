@@ -186,7 +186,9 @@ the lobby owner after Steam has joined or connected to that lobby locally. Rooms
 that the signed-in user has not joined or connected to may return owner ID `0`,
 even though they are valid in the worldwide lobby list. In that case, the app
 uses `CSTEAMID` metadata as a fallback when HOI4 provides it and otherwise shows
-`-` in the Host column.
+`-` in the Host column. Currently Steam just needs to try to connect to the lobby; no matter the mod or even password rooms, it still returns the lobby owner's profile ID.
+
+![](img/Host_steamprofile.png)
 
 Endpoints:
 
