@@ -198,6 +198,78 @@
       padding: 12px 14px;
     }
 
+    .room-inspect-card {
+      margin-bottom: 16px;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+
+    .room-inspect-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .room-inspect-form input {
+      flex: 1 1 260px;
+    }
+
+    .room-inspect-help {
+      margin: 8px 0 0;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
+    .room-inspect-result {
+      margin-top: 12px;
+    }
+
+    .room-inspect-summary {
+      margin-bottom: 8px;
+      font-weight: 700;
+    }
+
+    .room-inspect-members {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 8px;
+      margin: 8px 0 12px;
+    }
+
+    .room-inspect-member {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--surface-elevated);
+    }
+
+    .room-inspect-member canvas {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 36px;
+      border-radius: 6px;
+      background: #0b1016;
+    }
+
+    .room-inspect-member-name {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .room-inspect-member-profile {
+      min-width: 0;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
     .stat-label {
       font-size: 0.75rem;
       text-transform: uppercase;
@@ -318,10 +390,21 @@
 
     table {
       width: 100%;
+      min-width: 1200px;
       border-collapse: collapse;
+      table-layout: fixed;
       text-align: left;
       font-size: 0.9rem;
     }
+
+    col.lobby-column { width: 22%; }
+    col.players-column { width: 9%; }
+    col.status-column { width: 12%; }
+    col.version-column { width: 8%; }
+    col.checksum-column { width: 14%; }
+    col.id-column { width: 11%; }
+    col.host-column { width: 8%; }
+    col.actions-column { width: 16%; }
 
     thead th {
       background: var(--surface-elevated);
@@ -355,6 +438,20 @@
       word-break: break-word;
     }
 
+    .row-compact {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+    }
+
+    .lobby-row-expanded .row-compact {
+      display: block;
+      -webkit-line-clamp: unset;
+      overflow: visible;
+    }
+
     .lobby-sub {
       font-size: 0.8rem;
       color: var(--text-muted);
@@ -386,6 +483,57 @@
     .steam-profile-link {
       color: var(--blue);
       text-decoration: none;
+    }
+
+    .steam-profile-preview {
+      position: fixed;
+      z-index: 1000;
+      width: 292px;
+      padding: 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--surface-elevated);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+    }
+
+    .steam-profile-preview.visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .steam-profile-preview-main {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .steam-profile-preview canvas {
+      width: 64px;
+      height: 64px;
+      flex: 0 0 64px;
+      border-radius: 8px;
+      background: #0b1016;
+    }
+
+    .steam-profile-preview-name {
+      min-width: 0;
+      color: var(--text);
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .steam-profile-preview-url {
+      margin-top: 8px;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .lobby-id-link {
@@ -433,8 +581,8 @@
 
     .actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
-      white-space: nowrap;
     }
 
     tr.raw-row {
@@ -528,6 +676,25 @@
       </div>
     </section>
 
+    <section class="room-inspect-card" aria-label="Inspect lobby by ID">
+      <strong>Inspect a lobby by room ID</strong>
+      <form id="roomInspectForm" class="room-inspect-form">
+        <input
+          id="roomIdInput"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          aria-label="Lobby room ID"
+          placeholder="Enter lobby room ID">
+        <button id="roomInspectButton" class="btn-primary" type="submit">Join to inspect</button>
+      </form>
+      <p class="room-inspect-help">
+        This temporarily joins the lobby to read its metadata and members, then leaves.
+        Other members may briefly see your account. Steam access restrictions still apply.
+      </p>
+      <div id="roomInspectResult" class="room-inspect-result" role="status" aria-live="polite"></div>
+    </section>
+
     <section class="toolbar" aria-label="Filters">
       <div class="search-wrap">
         <input id="searchInput" type="search" placeholder="Search name, mod, version, checksum, or CSteamID...">
@@ -572,6 +739,16 @@
     <main class="table-card">
       <div class="table-scroll">
         <table>
+          <colgroup>
+            <col class="lobby-column">
+            <col class="players-column">
+            <col class="status-column">
+            <col class="version-column">
+            <col class="checksum-column">
+            <col class="id-column">
+            <col class="host-column">
+            <col class="actions-column">
+          </colgroup>
           <thead>
             <tr>
               <th>Lobby</th>
@@ -604,6 +781,7 @@
       stale: false,
       loading: false,
       expandedIds: new Set(),
+      wideExpandedIds: new Set(),
       joiningIds: new Set(),
       joinedIds: new Set(),
       countdownSeconds: 20,
@@ -628,6 +806,10 @@
       hideEmptyMetaCheckbox: document.getElementById("hideEmptyMetaCheckbox"),
       sortSelect: document.getElementById("sortSelect"),
       lobbyTableBody: document.getElementById("lobbyTableBody"),
+      roomInspectForm: document.getElementById("roomInspectForm"),
+      roomIdInput: document.getElementById("roomIdInput"),
+      roomInspectButton: document.getElementById("roomInspectButton"),
+      roomInspectResult: document.getElementById("roomInspectResult"),
     };
 
     function setLoading(isLoading) {
@@ -635,6 +817,37 @@
       el.refreshBtn.disabled = isLoading;
       el.refreshBtn.classList.toggle("loading", isLoading);
       el.refreshBtnLabel.textContent = isLoading ? "Refreshing..." : "Refresh Now";
+    }
+
+    function drawSteamAvatar(canvas, profile) {
+      if (
+        typeof profile.avatar_rgba !== "string"
+        || !Number.isInteger(profile.avatar_width)
+        || !Number.isInteger(profile.avatar_height)
+        || profile.avatar_width <= 0
+        || profile.avatar_height <= 0
+      ) return false;
+
+      const bytes = Uint8ClampedArray.from(
+        atob(profile.avatar_rgba),
+        (character) => character.charCodeAt(0)
+      );
+      if (bytes.length !== profile.avatar_width * profile.avatar_height * 4) return false;
+
+      const source = document.createElement("canvas");
+      source.width = profile.avatar_width;
+      source.height = profile.avatar_height;
+      const sourceContext = source.getContext("2d");
+      const context = canvas.getContext("2d");
+      if (!sourceContext || !context) return false;
+      sourceContext.putImageData(
+        new ImageData(bytes, profile.avatar_width, profile.avatar_height),
+        0,
+        0
+      );
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(source, 0, 0, canvas.width, canvas.height);
+      return true;
     }
 
     function formatTime(isoString) {
@@ -724,16 +937,90 @@
       return span;
     }
 
+    const steamProfilePreview = document.createElement("div");
+    steamProfilePreview.className = "steam-profile-preview";
+    steamProfilePreview.setAttribute("role", "tooltip");
+    steamProfilePreview.innerHTML = `
+      <div class="steam-profile-preview-main">
+        <canvas width="64" height="64" aria-hidden="true"></canvas>
+        <div class="steam-profile-preview-name">Loading Steam profile...</div>
+      </div>
+      <div class="steam-profile-preview-url"></div>
+    `;
+    document.body.appendChild(steamProfilePreview);
+    const steamProfilePreviewCanvas = steamProfilePreview.querySelector("canvas");
+    const steamProfilePreviewName = steamProfilePreview.querySelector(".steam-profile-preview-name");
+    const steamProfilePreviewUrl = steamProfilePreview.querySelector(".steam-profile-preview-url");
+    let profilePreviewRequest = 0;
+
+    function showSteamProfilePreview(link, steamId, profileUrl) {
+      const requestId = ++profilePreviewRequest;
+      steamProfilePreviewUrl.textContent = profileUrl;
+      steamProfilePreviewName.textContent = "Loading Steam profile...";
+      const previewContext = steamProfilePreviewCanvas.getContext("2d");
+      if (previewContext) {
+        previewContext.clearRect(
+          0,
+          0,
+          steamProfilePreviewCanvas.width,
+          steamProfilePreviewCanvas.height
+        );
+      }
+      steamProfilePreview.classList.add("visible");
+
+      const rect = link.getBoundingClientRect();
+      const previewRect = steamProfilePreview.getBoundingClientRect();
+      let left = rect.left;
+      let top = rect.bottom + 8;
+
+      if (left + previewRect.width > window.innerWidth - 10) {
+        left = window.innerWidth - previewRect.width - 10;
+      }
+      if (top + previewRect.height > window.innerHeight - 10) {
+        top = rect.top - previewRect.height - 8;
+      }
+
+      steamProfilePreview.style.left = `${Math.max(10, left)}px`;
+      steamProfilePreview.style.top = `${Math.max(10, top)}px`;
+
+      fetch(`/api/steam/profile/${steamId}`)
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error("Profile unavailable")))
+        .then((profile) => {
+          if (requestId !== profilePreviewRequest) return;
+          steamProfilePreviewName.textContent = profile.name || steamId;
+          drawSteamAvatar(steamProfilePreviewCanvas, profile);
+        })
+        .catch(() => {
+          if (requestId !== profilePreviewRequest) return;
+          steamProfilePreviewName.textContent = steamId;
+        });
+    }
+
+    function hideSteamProfilePreview() {
+      profilePreviewRequest++;
+      steamProfilePreview.classList.remove("visible");
+    }
+
+    window.addEventListener("resize", hideSteamProfilePreview);
+    window.addEventListener("scroll", hideSteamProfilePreview, true);
+
     function makeSteamProfileLink(steamId) {
       const id = typeof steamId === "string" ? steamId.trim() : "";
       if (!/^\d{17}$/.test(id)) return null;
 
       const link = document.createElement("a");
       link.className = "steam-profile-link";
-      link.href = `https://steamcommunity.com/profiles/${id}`;
+      const profileUrl = `https://steamcommunity.com/profiles/${id}`;
+      link.href = profileUrl;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = id;
+      link.title = `Open Steam profile: ${profileUrl}`;
+      link.setAttribute("aria-label", `Open Steam profile ${id}`);
+      link.addEventListener("mouseenter", () => showSteamProfilePreview(link, id, profileUrl));
+      link.addEventListener("mouseleave", hideSteamProfilePreview);
+      link.addEventListener("focus", () => showSteamProfilePreview(link, id, profileUrl));
+      link.addEventListener("blur", hideSteamProfilePreview);
       return link;
     }
 
@@ -845,14 +1132,14 @@
         // 1. Lobby name + mod/desc
         const nameTd = document.createElement("td");
         const titleDiv = document.createElement("div");
-        titleDiv.className = "lobby-name";
+        titleDiv.className = "lobby-name row-compact";
         titleDiv.textContent = meta.name || "(no name metadata)";
         nameTd.appendChild(titleDiv);
 
         const modText = meta.mod || meta.desc || "";
         if (modText) {
           const subDiv = document.createElement("div");
-          subDiv.className = "lobby-sub";
+          subDiv.className = "lobby-sub row-compact";
           subDiv.textContent = modText;
           nameTd.appendChild(subDiv);
         }
@@ -907,7 +1194,10 @@
         // 4. Version
         const versionTd = document.createElement("td");
         versionTd.className = "mono";
-        versionTd.textContent = meta.version || "-";
+        const versionText = document.createElement("div");
+        versionText.className = "row-compact";
+        versionText.textContent = meta.version || "-";
+        versionTd.appendChild(versionText);
         row.appendChild(versionTd);
 
         // 5. Checksum
@@ -926,7 +1216,7 @@
             checksumTd.appendChild(shortBadge);
           }
           const fullDiv = document.createElement("div");
-          fullDiv.className = "checksum-full";
+          fullDiv.className = "checksum-full row-compact";
           fullDiv.textContent = rawChecksum;
           checksumTd.appendChild(fullDiv);
         }
@@ -940,9 +1230,13 @@
           lobby.host_steam_id || meta.CSTEAMID
         );
         if (joinLink) {
+          joinLink.classList.add("row-compact");
           idTd.appendChild(joinLink);
         } else {
-          idTd.textContent = lobby.lobby_id;
+          const idText = document.createElement("div");
+          idText.className = "row-compact";
+          idText.textContent = lobby.lobby_id;
+          idTd.appendChild(idText);
         }
         row.appendChild(idTd);
 
@@ -952,6 +1246,7 @@
         const hostSteamId = lobby.host_steam_id || meta.CSTEAMID;
         const hostLink = makeSteamProfileLink(hostSteamId);
         if (hostLink) {
+          hostLink.classList.add("row-compact");
           hostTd.appendChild(hostLink);
         } else {
           hostTd.textContent = "-";
@@ -978,6 +1273,8 @@
         actions.appendChild(joinBtn);
 
         const isExpanded = state.expandedIds.has(lobby.lobby_id);
+        const isWideExpanded = state.wideExpandedIds.has(lobby.lobby_id);
+        if (isWideExpanded) row.classList.add("lobby-row-expanded");
         const inspectBtn = document.createElement("button");
         inspectBtn.type = "button";
         inspectBtn.className = "btn-ghost";
@@ -1010,6 +1307,28 @@
         actionsTd.appendChild(actions);
         row.appendChild(actionsTd);
         el.lobbyTableBody.appendChild(row);
+
+        const wasWideExpanded = row.classList.contains("lobby-row-expanded");
+        row.classList.remove("lobby-row-expanded");
+        const isWide = [...row.querySelectorAll(".row-compact")]
+          .some((value) => value.scrollHeight > value.clientHeight);
+        if (wasWideExpanded) row.classList.add("lobby-row-expanded");
+        if (isWide) {
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className = "btn-ghost";
+          moreBtn.textContent = isWideExpanded ? "See less" : "See more";
+          moreBtn.setAttribute("aria-expanded", String(isWideExpanded));
+          moreBtn.addEventListener("click", () => {
+            if (state.wideExpandedIds.has(lobby.lobby_id)) {
+              state.wideExpandedIds.delete(lobby.lobby_id);
+            } else {
+              state.wideExpandedIds.add(lobby.lobby_id);
+            }
+            renderTable();
+          });
+          actions.appendChild(moreBtn);
+        }
 
         if (isExpanded) {
           const rawRow = document.createElement("tr");
@@ -1072,6 +1391,91 @@
         renderTable();
       }
     }
+
+    function renderInspectionResult(data) {
+      el.roomInspectResult.replaceChildren();
+      if (data.status !== "ok") {
+        el.roomInspectResult.textContent = data.message || data.error || "Could not inspect this lobby.";
+        return;
+      }
+
+      const summary = document.createElement("div");
+      summary.className = "room-inspect-summary";
+      summary.textContent = `Room ${data.lobby_id}: ${data.current_players}/${data.max_players} players. ${data.message || "Inspection complete; left the lobby."}`;
+      el.roomInspectResult.appendChild(summary);
+
+      const members = document.createElement("div");
+      members.className = "room-inspect-members";
+      for (const member of data.members || []) {
+        const card = document.createElement("div");
+        card.className = "room-inspect-member";
+        const avatar = document.createElement("canvas");
+        avatar.width = 64;
+        avatar.height = 64;
+        drawSteamAvatar(avatar, member);
+        const profileLink = makeSteamProfileLink(member.steam_id);
+        if (profileLink) {
+          profileLink.classList.add("room-inspect-member-profile");
+          profileLink.textContent = member.name || member.steam_id;
+          card.append(avatar, profileLink);
+        } else {
+          const name = document.createElement("div");
+          name.className = "room-inspect-member-name";
+          name.textContent = member.name || member.steam_id || "Unknown member";
+          card.append(avatar, name);
+        }
+        members.appendChild(card);
+      }
+      el.roomInspectResult.appendChild(members);
+
+      const entries = Object.entries(data.metadata || {});
+      if (entries.length > 0) {
+        const grid = document.createElement("div");
+        grid.className = "meta-grid";
+        for (const [key, value] of entries) {
+          const keyEl = document.createElement("div");
+          keyEl.className = "meta-key";
+          keyEl.textContent = key;
+          const valueEl = document.createElement("div");
+          valueEl.className = "meta-val";
+          valueEl.textContent = value;
+          grid.append(keyEl, valueEl);
+        }
+        el.roomInspectResult.appendChild(grid);
+      }
+    }
+
+    el.roomInspectForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const lobbyId = el.roomIdInput.value.trim();
+      if (
+        !/^\d+$/.test(lobbyId)
+        || lobbyId.length > 20
+        || BigInt(lobbyId) <= 0n
+        || BigInt(lobbyId) > 0xFFFFFFFFFFFFFFFFn
+      ) {
+        el.roomInspectResult.textContent = "Enter a valid positive 64-bit lobby ID.";
+        return;
+      }
+
+      el.roomInspectButton.disabled = true;
+      el.roomInspectButton.textContent = "Inspecting...";
+      el.roomInspectResult.textContent = "Joining the lobby to inspect it...";
+      try {
+        const response = await fetch("/api/inspect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lobby_id: lobbyId }),
+        });
+        const data = await response.json();
+        renderInspectionResult(data);
+      } catch (error) {
+        el.roomInspectResult.textContent = `Could not inspect the lobby: ${error.message}`;
+      } finally {
+        el.roomInspectButton.disabled = false;
+        el.roomInspectButton.textContent = "Join to inspect";
+      }
+    });
 
     function resetCountdown() {
       const interval = Number(el.autoRefreshSelect.value);

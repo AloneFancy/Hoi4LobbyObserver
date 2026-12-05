@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import base64
 import os
 import sys
 import time
@@ -182,6 +183,40 @@ class SteamClient:
         self._get_utils.argtypes = []
         self._get_utils.restype = ctypes.c_void_p
 
+        self._get_friends = self._resolve_first_export(
+            "SteamAPI_SteamFriends_v018",
+            "SteamAPI_SteamFriends_v017",
+            "SteamAPI_SteamFriends_v016",
+            "SteamAPI_SteamFriends_v015",
+        )
+        self._get_friends.argtypes = []
+        self._get_friends.restype = ctypes.c_void_p
+
+        api.SteamAPI_ISteamFriends_GetFriendPersonaName.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+        ]
+        api.SteamAPI_ISteamFriends_GetFriendPersonaName.restype = ctypes.c_char_p
+        api.SteamAPI_ISteamFriends_GetMediumFriendAvatar.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+        ]
+        api.SteamAPI_ISteamFriends_GetMediumFriendAvatar.restype = ctypes.c_int
+        api.SteamAPI_ISteamUtils_GetImageSize.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        api.SteamAPI_ISteamUtils_GetImageSize.restype = ctypes.c_bool
+        api.SteamAPI_ISteamUtils_GetImageRGBA.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint8),
+            ctypes.c_int,
+        ]
+        api.SteamAPI_ISteamUtils_GetImageRGBA.restype = ctypes.c_bool
+
         self._get_lobby_member_count = self._resolve_first_export(
             "SteamAPI_ISteamMatchmaking_GetNumLobbyMembers",
             "SteamAPI_ISteamMatchmaking_GetLobbyMemberCount",
@@ -200,6 +235,14 @@ class SteamClient:
             ),
             "SteamAPI_ISteamMatchmaking_GetLobbyOwner": (
                 ctypes.c_uint64,
+                [ctypes.c_void_p, ctypes.c_uint64],
+            ),
+            "SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex": (
+                ctypes.c_uint64,
+                [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_int],
+            ),
+            "SteamAPI_ISteamMatchmaking_LeaveLobby": (
+                None,
                 [ctypes.c_void_p, ctypes.c_uint64],
             ),
             "SteamAPI_ISteamMatchmaking_RequestLobbyList": (
@@ -274,9 +317,12 @@ class SteamClient:
         self._initialized = True
         self._matchmaking = self._get_matchmaking()
         self._utils = self._get_utils()
-        if not self._matchmaking or not self._utils:
+        self._friends = self._get_friends()
+        if not self._matchmaking or not self._utils or not self._friends:
             self.close()
-            raise SteamworksError("Steamworks matchmaking or utilities interface is unavailable.")
+            raise SteamworksError(
+                "Steamworks matchmaking, friends, or utilities interface is unavailable."
+            )
 
     def close(self) -> None:
         if self._initialized:
@@ -426,6 +472,107 @@ class SteamClient:
                 self._matchmaking, lobby_id
             )
         )
+
+    def get_profile_info(self, steam_id: int) -> dict[str, object]:
+        if not self._initialized:
+            raise SteamworksError("Steamworks has not been initialized.")
+        self._ensure_connected()
+
+        name_bytes = self._api.SteamAPI_ISteamFriends_GetFriendPersonaName(
+            self._friends, steam_id
+        )
+        name = (
+            name_bytes.decode("utf-8", errors="replace").strip()
+            if isinstance(name_bytes, bytes)
+            else ""
+        )
+
+        image_handle = int(
+            self._api.SteamAPI_ISteamFriends_GetMediumFriendAvatar(
+                self._friends, steam_id
+            )
+        )
+        width = ctypes.c_uint32()
+        height = ctypes.c_uint32()
+        rgba_base64 = ""
+        if image_handle != 0:
+            sized = self._api.SteamAPI_ISteamUtils_GetImageSize(
+                self._utils,
+                image_handle,
+                ctypes.byref(width),
+                ctypes.byref(height),
+            )
+            if sized and width.value > 0 and height.value > 0:
+                rgba = (ctypes.c_uint8 * (width.value * height.value * 4))()
+                copied = self._api.SteamAPI_ISteamUtils_GetImageRGBA(
+                    self._utils,
+                    image_handle,
+                    rgba,
+                    len(rgba),
+                )
+                if copied:
+                    rgba_base64 = base64.b64encode(bytes(rgba)).decode("ascii")
+
+        return {
+            "name": name,
+            "avatar_rgba": rgba_base64,
+            "avatar_width": width.value,
+            "avatar_height": height.value,
+        }
+
+    def inspect_lobby(self, lobby_id: int) -> dict[str, object]:
+        joined, message = self.join_lobby(lobby_id)
+        if not joined:
+            return {
+                "status": "rejected",
+                "lobby_id": str(lobby_id),
+                "message": message,
+            }
+
+        try:
+            member_count = self.get_lobby_member_count(lobby_id)
+            members: list[dict[str, object]] = []
+            for index in range(member_count):
+                member_id = int(
+                    self._api.SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(
+                        self._matchmaking, lobby_id, index
+                    )
+                )
+                if member_id == 0:
+                    continue
+                members.append(
+                    {
+                        "steam_id": str(member_id),
+                        **self.get_profile_info(member_id),
+                    }
+                )
+
+            data_count = self.get_lobby_data_count(lobby_id)
+            if data_count < 0:
+                raise SteamworksError(
+                    f"Steam returned an invalid metadata count for lobby {lobby_id}."
+                )
+            metadata = {
+                key: value
+                for key, value in (
+                    self.get_lobby_data_by_index(lobby_id, index)
+                    for index in range(data_count)
+                )
+            }
+            return {
+                "status": "ok",
+                "lobby_id": str(lobby_id),
+                "message": "Lobby inspected; you have left the lobby.",
+                "host_steam_id": str(self.get_lobby_owner(lobby_id)),
+                "current_players": member_count,
+                "max_players": self.get_lobby_member_limit(lobby_id),
+                "metadata": metadata,
+                "members": members,
+            }
+        finally:
+            self._api.SteamAPI_ISteamMatchmaking_LeaveLobby(
+                self._matchmaking, lobby_id
+            )
 
     def get_lobby_member_count(self, lobby_id: int) -> int:
         return int(self._get_lobby_member_count(self._matchmaking, lobby_id))

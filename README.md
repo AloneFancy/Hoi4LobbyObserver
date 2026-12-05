@@ -146,6 +146,10 @@ Press **Ctrl+C** in the terminal to stop the server.
   Other lobby members, including the host, may see your signed-in Steam account
   join. You may appear as a Steam lobby member without appearing in HOI4's
   in-game player list, and the host or game may remove you.
+- To inspect a room that is not listed, enter its lobby ID under **Inspect a
+  lobby by room ID**. This performs a real temporary join, reads the lobby
+  metadata and member profiles, then leaves. It does not bypass Steam's access
+  rules, and other members may briefly see your account join.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
 ## Troubleshooting
@@ -204,6 +208,9 @@ Endpoints:
 - `POST /api/refresh` — forces a live Steamworks query and returns JSON
 - `POST /api/join` — joins the requested lobby through Steamworks; send
   `{"lobby_id":"<Steam lobby ID>"}` as JSON. This does not launch the game.
+- `POST /api/inspect` — temporarily joins the requested lobby, returns its
+  metadata and member profiles, then leaves; send
+  `{"lobby_id":"<Steam lobby ID>"}` as JSON. Steam access rules still apply.
 - `GET /api/health` — returns `{"status": "ok"}`
 
 Timeouts and Steam errors are returned cleanly in the JSON response and shown in

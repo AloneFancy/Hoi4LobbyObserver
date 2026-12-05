@@ -6,3 +6,4 @@ dist/
 *.spec.bak
 steam_api64.dll
 *.exe
+Makefile
