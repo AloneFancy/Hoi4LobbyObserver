@@ -143,6 +143,9 @@ Press **Ctrl+C** in the terminal to stop the server.
 - Click **Fake Join** to call Steamworks `JoinLobby` directly from the monitor.
   This does not launch Hearts of Iron IV; Steam may reject the request if the
   lobby is full, password-protected, unavailable, or otherwise inaccessible.
+  Other lobby members, including the host, may see your signed-in Steam account
+  join. You may appear as a Steam lobby member without appearing in HOI4's
+  in-game player list, and the host or game may remove you.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
 ## Troubleshooting
