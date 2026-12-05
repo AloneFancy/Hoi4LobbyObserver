@@ -15,8 +15,23 @@ from parser import LobbyInfo, parse_lobby
 
 WORLDWIDE_DISTANCE_FILTER: Final[int] = 3
 LOBBY_MATCH_LIST_CALLBACK_ID: Final[int] = 510
+LOBBY_ENTER_CALLBACK_ID: Final[int] = 504
 LOBBY_DATA_KEY_BUFFER_SIZE: Final[int] = 256
 LOBBY_DATA_VALUE_BUFFER_SIZE: Final[int] = 8192
+LOBBY_ENTER_RESPONSES: Final[dict[int, str]] = {
+    1: "Joined the lobby.",
+    2: "The lobby no longer exists.",
+    3: "You are not allowed to join this lobby.",
+    4: "The lobby is full.",
+    5: "Steam could not join the lobby.",
+    6: "You are banned from this lobby.",
+    7: "Your account is limited from joining this lobby.",
+    8: "The lobby's group is disabled.",
+    9: "Your account is community-banned.",
+    10: "A lobby member has blocked you.",
+    11: "You have blocked a lobby member.",
+    12: "Steam is rate-limiting lobby joins.",
+}
 
 
 class SteamworksError(RuntimeError):
@@ -24,11 +39,20 @@ class SteamworksError(RuntimeError):
 
 
 class SteamRequestTimeout(SteamworksError):
-    """Raised when Steam does not resolve a lobby-list request in time."""
+    """Raised when Steam does not resolve an asynchronous request in time."""
 
 
 class _LobbyMatchListResult(ctypes.Structure):
     _fields_ = [("lobbies_matching", ctypes.c_uint32)]
+
+
+class _LobbyEnterResult(ctypes.Structure):
+    _fields_ = [
+        ("lobby_id", ctypes.c_uint64),
+        ("chat_permissions", ctypes.c_uint32),
+        ("locked", ctypes.c_bool),
+        ("enter_response", ctypes.c_uint32),
+    ]
 
 
 class SteamClient:
@@ -170,6 +194,10 @@ class SteamClient:
                 None,
                 [ctypes.c_void_p, ctypes.c_int],
             ),
+            "SteamAPI_ISteamMatchmaking_JoinLobby": (
+                ctypes.c_uint64,
+                [ctypes.c_void_p, ctypes.c_uint64],
+            ),
             "SteamAPI_ISteamMatchmaking_GetLobbyOwner": (
                 ctypes.c_uint64,
                 [ctypes.c_void_p, ctypes.c_uint64],
@@ -309,6 +337,63 @@ class SteamClient:
             if time.monotonic() >= deadline:
                 raise SteamRequestTimeout(
                     f"Steam did not respond to the lobby-list request within "
+                    f"{self._timeout_seconds:g} seconds."
+                )
+            time.sleep(0.1)
+
+    def join_lobby(self, lobby_id: int) -> tuple[bool, str]:
+        if not isinstance(lobby_id, int) or isinstance(lobby_id, bool):
+            raise ValueError("Lobby ID must be an integer.")
+        if not 0 < lobby_id <= 0xFFFFFFFFFFFFFFFF:
+            raise ValueError("Lobby ID must be a positive 64-bit integer.")
+        if not self._initialized:
+            raise SteamworksError("Steamworks has not been initialized.")
+        self._ensure_connected()
+
+        call_handle = self._api.SteamAPI_ISteamMatchmaking_JoinLobby(
+            self._matchmaking, lobby_id
+        )
+        if call_handle == 0:
+            raise SteamworksError("Steam did not accept the lobby-join request.")
+
+        deadline = time.monotonic() + self._timeout_seconds
+        while True:
+            self._ensure_connected()
+            self._api.SteamAPI_RunCallbacks()
+            failed = ctypes.c_bool(False)
+            complete = self._api.SteamAPI_ISteamUtils_IsAPICallCompleted(
+                self._utils, call_handle, ctypes.byref(failed)
+            )
+            if complete:
+                if failed.value:
+                    raise SteamworksError("Steam failed to resolve the lobby-join request.")
+                result = _LobbyEnterResult()
+                failed.value = False
+                result_available = self._api.SteamAPI_ISteamUtils_GetAPICallResult(
+                    self._utils,
+                    call_handle,
+                    ctypes.byref(result),
+                    ctypes.sizeof(result),
+                    LOBBY_ENTER_CALLBACK_ID,
+                    ctypes.byref(failed),
+                )
+                if not result_available or failed.value:
+                    raise SteamworksError("Steam returned an invalid lobby-join result.")
+                if result.lobby_id != lobby_id:
+                    raise SteamworksError(
+                        f"Steam returned lobby {result.lobby_id} for join request "
+                        f"{lobby_id}."
+                    )
+                response = int(result.enter_response)
+                return (
+                    response == 1,
+                    LOBBY_ENTER_RESPONSES.get(
+                        response, f"Steam returned an unknown lobby-join response ({response})."
+                    ),
+                )
+            if time.monotonic() >= deadline:
+                raise SteamRequestTimeout(
+                    f"Steam did not respond to the lobby-join request within "
                     f"{self._timeout_seconds:g} seconds."
                 )
             time.sleep(0.1)

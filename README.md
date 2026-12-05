@@ -138,7 +138,11 @@ Press **Ctrl+C** in the terminal to stop the server.
 - Click **Refresh Now** (or reload the page) to query Steamworks immediately, or choose an **Auto-refresh** interval (`Off`, `10s`, `20s`, `30s`, `60s`).
 - Filter lobbies by name, mod, description, version, checksum, `CSteamID`, join phase (including excluding a phase), access (open/password/unknown), or open slots.
 - Open the host's Steam profile from Steamworks `GetLobbyOwner`; `CSTEAMID` metadata is used as a fallback.
-- Click a Lobby ID to launch Hearts of Iron IV through Steam and attempt to join that lobby.
+- Click a **Lobby ID** to open Hearts of Iron IV through Steam and attempt to
+  join that lobby.
+- Click **Fake Join** to call Steamworks `JoinLobby` directly from the monitor.
+  This does not launch Hearts of Iron IV; Steam may reject the request if the
+  lobby is full, password-protected, unavailable, or otherwise inaccessible.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
 ## Troubleshooting
@@ -195,6 +199,8 @@ Endpoints:
 - `GET /` — serves the refreshable lobby monitor webpage (`static/index.html`)
 - `GET /api/lobbies` — returns the cached lobby snapshot as JSON (or queries Steamworks if none is cached yet); pass `?refresh=1` to force a live Steamworks query
 - `POST /api/refresh` — forces a live Steamworks query and returns JSON
+- `POST /api/join` — joins the requested lobby through Steamworks; send
+  `{"lobby_id":"<Steam lobby ID>"}` as JSON. This does not launch the game.
 - `GET /api/health` — returns `{"status": "ok"}`
 
 Timeouts and Steam errors are returned cleanly in the JSON response and shown in
@@ -256,22 +262,21 @@ is preferred for the Host profile link. It may return `0` until the local Steam
 client has joined or connected to a lobby; retain an appropriate fallback or
 show that the owner is unavailable.
 
-### 4. Verify the join link separately
+### 4. Verify joining separately
 
-The current UI uses HOI4's Steam URI, `steam://joinlobby/<AppID>/...`, with the
-AppID read from `steam_appid.txt`. Confirm the target game's supported join URI
-and required parameters before enabling this action. Update the URI construction
-in `makeJoinLobbyLink` in `static/index.html` if the target title uses a
-different format; if it has no compatible join URI, remove or disable the
-clickable join action. Test the link with Steam installed and the target game
-available—the URI is a request to Steam, not a guarantee that the game will
-accept the lobby.
+The **Fake Join** button calls Steamworks `JoinLobby` directly from the monitor.
+Verify that the target game uses Steamworks matchmaking lobbies and that Steam
+accepts a join request without the game running. The Lobby ID link separately
+uses `steam://joinlobby/<AppID>/<LobbyID>/...` to ask Steam to open the target
+game and join. Verify that the target game supports that URI format. Lobby
+access rules still apply, and a successful Steamworks join does not guarantee
+that the target game's own multiplayer protocol is available in this monitor.
 
 ### 5. Update setup text and validate
 
 Set `steam_appid.txt` to the target AppID and `game_name.txt` to the displayed
 game title. The monitor uses these values in Steamworks initialization errors,
-startup output, the webpage title, and the join link. Replace any remaining
+startup output, the webpage title, and the Lobby ID link. Replace any remaining
 HOI4-specific instructions and examples in this README with the target game's
 details. If making a distributable build, also consider updating package and
 executable names in `pyproject.toml`, `hoi4lobby.spec`, and
@@ -280,8 +285,8 @@ executable names in `pyproject.toml`, `hoi4lobby.spec`, and
 Then verify the port in stages: confirm both configuration files contain the
 target AppID and game title, start with Steam signed in to an account with game
 access, refresh the lobby list, inspect raw metadata, check the displayed fields
-and owner behavior, and test the join URI. A successful HOI4 query alone does
-not establish compatibility with another game.
+and owner behavior, and test both the Fake Join action and the Lobby ID link. A
+successful HOI4 query alone does not establish compatibility with another game.
 
 ## License
 

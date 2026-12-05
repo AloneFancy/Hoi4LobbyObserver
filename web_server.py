@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 from pathlib import Path
 import queue
@@ -17,7 +18,11 @@ import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from steam_client import SteamClient, SteamRequestTimeout, SteamworksError
+from steam_client import (
+    SteamClient,
+    SteamRequestTimeout,
+    SteamworksError,
+)
 
 
 def _resolve_static_dir() -> Path:
@@ -49,7 +54,9 @@ class LobbyService:
         self._client_factory = client_factory
         self._static_index_path = static_index_path
         self._lock = threading.Lock()
-        self._requests: queue.Queue[Future[dict[str, Any]] | None] = queue.Queue()
+        self._requests: queue.Queue[
+            tuple[Future[Any], Callable[[SteamClient], Any]] | None
+        ] = queue.Queue()
         self._inflight: Future[dict[str, Any]] | None = None
         self._snapshot: dict[str, Any] | None = None
         self._game_name: str | None = None
@@ -101,9 +108,32 @@ class LobbyService:
                 return dict(self._snapshot)
             if self._inflight is None:
                 self._inflight = Future()
-                self._requests.put(self._inflight)
+                self._requests.put((self._inflight, self._execute_query))
             future = self._inflight
         return dict(future.result())
+
+    def join_lobby(self, lobby_id: int) -> dict[str, Any]:
+        if not isinstance(lobby_id, int) or isinstance(lobby_id, bool):
+            raise ValueError("Lobby ID must be an integer.")
+        if not 0 < lobby_id <= 0xFFFFFFFFFFFFFFFF:
+            raise ValueError("Lobby ID must be a positive 64-bit integer.")
+
+        future: Future[dict[str, Any]] = Future()
+
+        def execute_join(client: SteamClient) -> dict[str, Any]:
+            joined, message = client.join_lobby(lobby_id)
+            return {
+                "status": "ok" if joined else "rejected",
+                "joined": joined,
+                "lobby_id": str(lobby_id),
+                "message": message,
+            }
+
+        with self._lock:
+            if self._closed:
+                raise SteamworksError("Lobby service is closed.")
+            self._requests.put((future, execute_join))
+        return future.result()
 
     def _run_worker(self) -> None:
         client: SteamClient | None = None
@@ -122,15 +152,25 @@ class LobbyService:
         self._ready.set()
         try:
             while True:
-                future = self._requests.get()
-                if future is None:
+                request = self._requests.get()
+                if request is None:
                     break
-                payload = self._execute_query(client)
-                with self._lock:
-                    self._snapshot = payload
-                    self._inflight = None
-                if not future.done():
-                    future.set_result(payload)
+                future, operation = request
+                try:
+                    result = operation(client)
+                except Exception as error:
+                    with self._lock:
+                        if future is self._inflight:
+                            self._inflight = None
+                    if not future.done():
+                        future.set_exception(error)
+                else:
+                    with self._lock:
+                        if future is self._inflight:
+                            self._snapshot = result
+                            self._inflight = None
+                    if not future.done():
+                        future.set_result(result)
         finally:
             if client is not None:
                 client.close()
@@ -228,6 +268,9 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
         if parsed.path in ("/api/refresh", "/api/lobbies/refresh"):
             self._serve_lobbies(force_refresh=True)
             return
+        if parsed.path == "/api/join":
+            self._serve_join()
+            return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
     def _serve_index(self) -> None:
@@ -277,6 +320,90 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
         }
         http_status = status_map.get(payload.get("status", "ok"), HTTPStatus.OK)
         self._send_json(http_status, payload)
+
+    def _serve_join(self) -> None:
+        if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"status": "error", "message": "Lobby joins are only allowed from this PC."},
+            )
+            return
+        origin = self.headers.get("Origin")
+        if origin:
+            origin_host = urlparse(origin).hostname
+            try:
+                local_origin = (
+                    origin_host is not None
+                    and ipaddress.ip_address(origin_host).is_loopback
+                )
+            except ValueError:
+                local_origin = origin_host == "localhost"
+            if not local_origin:
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"status": "error", "message": "Lobby joins are only allowed from this PC."},
+                )
+                return
+
+        content_length = self.headers.get("Content-Length", "")
+        if not content_length.isascii() or not content_length.isdecimal():
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "message": "A valid JSON request body is required."},
+            )
+            return
+        if len(content_length) > 10 or int(content_length) > 4096:
+            self._send_json(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                {"status": "error", "message": "Join request body is too large."},
+            )
+            return
+        try:
+            body = json.loads(self.rfile.read(int(content_length)))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "message": "Join request body must be valid JSON."},
+            )
+            return
+        raw_lobby_id = body.get("lobby_id") if isinstance(body, dict) else None
+        if not isinstance(raw_lobby_id, (str, int)) or isinstance(raw_lobby_id, bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "message": "A numeric lobby_id is required."},
+            )
+            return
+        try:
+            lobby_id_text = str(raw_lobby_id)
+            if not lobby_id_text.isascii() or not lobby_id_text.isdecimal():
+                raise ValueError
+            lobby_id = int(lobby_id_text)
+            if not 0 < lobby_id <= 0xFFFFFFFFFFFFFFFF:
+                raise ValueError
+        except ValueError:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "message": "Lobby ID must be a positive 64-bit integer."},
+            )
+            return
+
+        try:
+            result = self.server.service.join_lobby(lobby_id)
+        except SteamRequestTimeout as error:
+            self._send_json(
+                HTTPStatus.GATEWAY_TIMEOUT,
+                {"status": "timeout", "message": str(error)},
+            )
+            return
+        except SteamworksError as error:
+            self._send_json(
+                HTTPStatus.BAD_GATEWAY,
+                {"status": "error", "message": str(error)},
+            )
+            return
+
+        http_status = HTTPStatus.OK if result["joined"] else HTTPStatus.CONFLICT
+        self._send_json(http_status, result)
 
     def _send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")

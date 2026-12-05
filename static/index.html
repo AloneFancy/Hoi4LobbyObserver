@@ -161,6 +161,11 @@
       border-color: var(--border-strong);
     }
 
+    .btn-ghost:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
     .spinner {
       width: 14px;
       height: 14px;
@@ -242,6 +247,12 @@
       border-color: rgba(210, 153, 34, 0.4);
       background: var(--warn-soft);
       color: #fae5b2;
+    }
+
+    .banner.success {
+      border-color: rgba(63, 185, 80, 0.4);
+      background: var(--ok-soft);
+      color: #b7f5bf;
     }
 
     .banner.visible {
@@ -377,15 +388,15 @@
       text-decoration: none;
     }
 
-    .steam-profile-link:hover,
-    .join-lobby-link:hover {
-      text-decoration: underline;
-    }
-
-    .join-lobby-link {
+    .lobby-id-link {
       color: var(--blue);
       font-weight: 700;
       text-decoration: none;
+    }
+
+    .steam-profile-link:hover,
+    .lobby-id-link:hover {
+      text-decoration: underline;
     }
 
     .player-cell {
@@ -496,6 +507,7 @@
     </header>
 
     <div id="errorBanner" class="banner" role="alert"></div>
+    <div id="joinStatus" class="banner" role="status" aria-live="polite"></div>
 
     <section class="stats-grid" aria-label="Summary">
       <div class="stat-card">
@@ -592,6 +604,8 @@
       stale: false,
       loading: false,
       expandedIds: new Set(),
+      joiningIds: new Set(),
+      joinedIds: new Set(),
       countdownSeconds: 20,
       timerId: null,
     };
@@ -602,6 +616,7 @@
       autoRefreshSelect: document.getElementById("autoRefreshSelect"),
       countdownText: document.getElementById("countdownText"),
       errorBanner: document.getElementById("errorBanner"),
+      joinStatus: document.getElementById("joinStatus"),
       statusBadge: document.getElementById("statusBadge"),
       statusFilter: document.getElementById("statusFilter"),
       accessFilter: document.getElementById("accessFilter"),
@@ -728,13 +743,45 @@
 
       const owner = typeof ownerSteamId === "string" ? ownerSteamId.trim() : "";
       const link = document.createElement("a");
-      link.className = "join-lobby-link";
+      link.className = "lobby-id-link";
       link.href = /^\d{17}$/.test(owner)
         ? `steam://joinlobby/${document.body.dataset.appId}/${id}/${owner}`
         : `steam://joinlobby/${document.body.dataset.appId}/${id}`;
-      link.title = `Open ${document.body.dataset.gameName} and join this lobby`;
+      link.title = `Open ${document.body.dataset.gameName} through Steam and attempt to join`;
       link.textContent = id;
       return link;
+    }
+
+    function showJoinStatus(message, kind) {
+      el.joinStatus.textContent = message;
+      el.joinStatus.className = `banner visible ${kind}`;
+    }
+
+    async function joinLobby(lobbyId) {
+      const id = String(lobbyId);
+      if (state.joiningIds.has(id) || state.joinedIds.has(id)) return;
+      state.joiningIds.add(id);
+      showJoinStatus(`Joining lobby ${id} through Steamworks...`, "warn");
+      renderTable();
+      try {
+        const response = await fetch("/api/join", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lobby_id: id }),
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok || !data.joined) {
+          throw new Error(data.message || `Could not join lobby ${id}.`);
+        }
+        state.joinedIds.add(id);
+        showJoinStatus(`Lobby ${id} joined. HOI4 was not launched.`, "success");
+      } catch (error) {
+        showJoinStatus(error.message || `Could not join lobby ${id}.`, "warn");
+      } finally {
+        state.joiningIds.delete(id);
+        renderTable();
+      }
     }
 
     function renderSummary(filtered) {
@@ -915,6 +962,20 @@
         const actionsTd = document.createElement("td");
         const actions = document.createElement("div");
         actions.className = "actions";
+
+        const joinBtn = document.createElement("button");
+        joinBtn.type = "button";
+        joinBtn.className = "btn-ghost";
+        joinBtn.disabled = state.joiningIds.has(lobby.lobby_id)
+          || state.joinedIds.has(lobby.lobby_id);
+        joinBtn.textContent = state.joiningIds.has(lobby.lobby_id)
+          ? "Fake Joining..."
+          : state.joinedIds.has(lobby.lobby_id)
+            ? "Fake Joined"
+            : "Fake Join";
+        joinBtn.title = "Join through Steamworks without launching the game";
+        joinBtn.addEventListener("click", () => joinLobby(lobby.lobby_id));
+        actions.appendChild(joinBtn);
 
         const isExpanded = state.expandedIds.has(lobby.lobby_id);
         const inspectBtn = document.createElement("button");
