@@ -182,6 +182,12 @@ or built into a standalone Windows folder (`dist\hoi4lobby\hoi4lobby.exe`) using
 Place `steam_api64.dll`, `steam_appid.txt`, and `game_name.txt` alongside
 `hoi4lobby.exe` (the build script copies the two configuration files) and run
 `hoi4lobby.exe --open`.
+
+Pushing a version tag matching `v*` (for example, `v1.2.0`) runs the GitHub
+Actions standalone release workflow. It publishes
+`hoi4lobby-windows-x64.zip` to a GitHub Release. The ZIP intentionally excludes
+the proprietary `steam_api64.dll`; obtain it from the official Steamworks SDK
+and add it beside `hoi4lobby.exe` before running the application.
 See [TODO.md](TODO.md) for the roadmap to deploy this online with Steam web sign-in.
 
 ## Behavior
