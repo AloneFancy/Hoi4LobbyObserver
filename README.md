@@ -1,3 +1,6 @@
+[![CI/CD](https://github.com/AloneFancy/Hoi4LobbyObserver/actions/workflows/release-standalone.yml/badge.svg)](https://github.com/AloneFancy/Hoi4LobbyObserver/actions/workflows/release-standalone.yml)
+[![Latest Release](https://img.shields.io/github/v/release/AloneFancy/Hoi4LobbyObserver?label=latest%20release)](https://github.com/AloneFancy/Hoi4LobbyObserver/releases/latest) 
+
 # HOI4 Lobby Monitor
 
 Query and monitor worldwide Hearts of Iron IV (Steam AppID `394360`) multiplayer
