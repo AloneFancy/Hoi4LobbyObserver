@@ -154,6 +154,10 @@ class SteamClient:
                 None,
                 [ctypes.c_void_p, ctypes.c_int],
             ),
+            "SteamAPI_ISteamMatchmaking_GetLobbyOwner": (
+                ctypes.c_uint64,
+                [ctypes.c_void_p, ctypes.c_uint64],
+            ),
             "SteamAPI_ISteamMatchmaking_RequestLobbyList": (
                 ctypes.c_uint64,
                 [ctypes.c_void_p],
@@ -310,6 +314,14 @@ class SteamClient:
         return int(
             self._api.SteamAPI_ISteamMatchmaking_GetLobbyByIndex(
                 self._matchmaking, index
+            )
+        )
+
+    def get_lobby_owner(self, lobby_id: int) -> int:
+        # Steam only exposes an owner ID for lobbies this client has joined.
+        return int(
+            self._api.SteamAPI_ISteamMatchmaking_GetLobbyOwner(
+                self._matchmaking, lobby_id
             )
         )
 

@@ -661,6 +661,7 @@
             meta.status || "",
             meta.checksum || "",
             meta.CSTEAMID || "",
+            lobby.host_steam_id || "",
           ].join(" ").toLowerCase();
           if (!haystack.includes(query)) return false;
         }
@@ -887,7 +888,10 @@
         // 6. Lobby ID
         const idTd = document.createElement("td");
         idTd.className = "mono";
-        const joinLink = makeJoinLobbyLink(lobby.lobby_id, meta.CSTEAMID);
+        const joinLink = makeJoinLobbyLink(
+          lobby.lobby_id,
+          lobby.host_steam_id || meta.CSTEAMID
+        );
         if (joinLink) {
           idTd.appendChild(joinLink);
         } else {
@@ -898,7 +902,8 @@
         // 7. Host Steam profile
         const hostTd = document.createElement("td");
         hostTd.className = "mono";
-        const hostLink = makeSteamProfileLink(meta.CSTEAMID);
+        const hostSteamId = lobby.host_steam_id || meta.CSTEAMID;
+        const hostLink = makeSteamProfileLink(hostSteamId);
         if (hostLink) {
           hostTd.appendChild(hostLink);
         } else {

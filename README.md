@@ -126,7 +126,7 @@ Press **Ctrl+C** in the terminal to stop the server.
 
 - Click **Refresh Now** (or reload the page) to query Steamworks immediately, or choose an **Auto-refresh** interval (`Off`, `10s`, `20s`, `30s`, `60s`).
 - Filter lobbies by name, mod, description, version, checksum, `CSteamID`, join phase (including excluding a phase), access (open/password/unknown), or open slots.
-- Open the host's Steam profile from the `CSTEAMID` metadata link when a valid SteamID is present.
+- Open the host's Steam profile from Steamworks `GetLobbyOwner`; `CSTEAMID` metadata is used as a fallback.
 - Click a Lobby ID to launch Hearts of Iron IV through Steam and attempt to join that lobby.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
@@ -166,6 +166,15 @@ See [TODO.md](TODO.md) for the roadmap to deploy this online with Steam web sign
 The local HTTP server initializes Steamworks on a dedicated worker thread,
 requests worldwide lobbies using `k_ELobbyDistanceFilterWorldwide` (value `3`),
 and pumps Steam callbacks while waiting up to 30 seconds for `LobbyMatchList_t`.
+
+### Lobby owner visibility
+
+The Host column is populated from Steamworks `GetLobbyOwner`. It can only resolve
+the lobby owner after Steam has joined or connected to that lobby locally. Rooms
+that the signed-in user has not joined or connected to may return owner ID `0`,
+even though they are valid in the worldwide lobby list. In that case, the app
+uses `CSTEAMID` metadata as a fallback when HOI4 provides it and otherwise shows
+`-` in the Host column.
 
 Endpoints:
 
