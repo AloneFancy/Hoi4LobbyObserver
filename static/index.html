@@ -372,6 +372,22 @@
       line-height: 1.35;
     }
 
+    .steam-profile-link {
+      color: var(--blue);
+      text-decoration: none;
+    }
+
+    .steam-profile-link:hover,
+    .join-lobby-link:hover {
+      text-decoration: underline;
+    }
+
+    .join-lobby-link {
+      color: var(--blue);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
     .player-cell {
       min-width: 115px;
     }
@@ -551,13 +567,14 @@
               <th>Status &amp; Access</th>
               <th>Version</th>
               <th>Checksum</th>
-              <th>CSteamID</th>
+              <th>Lobby ID</th>
+              <th>Host</th>
               <th>Actions</th>
             </tr>
           </thead>
           <tbody id="lobbyTableBody">
             <tr>
-              <td colspan="7" class="empty-state">Querying Steamworks lobbies...</td>
+              <td colspan="8" class="empty-state">Querying Steamworks lobbies...</td>
             </tr>
           </tbody>
         </table>
@@ -643,6 +660,7 @@
             meta.version || "",
             meta.status || "",
             meta.checksum || "",
+            meta.CSTEAMID || "",
           ].join(" ").toLowerCase();
           if (!haystack.includes(query)) return false;
         }
@@ -690,6 +708,34 @@
       return span;
     }
 
+    function makeSteamProfileLink(steamId) {
+      const id = typeof steamId === "string" ? steamId.trim() : "";
+      if (!/^\d{17}$/.test(id)) return null;
+
+      const link = document.createElement("a");
+      link.className = "steam-profile-link";
+      link.href = `https://steamcommunity.com/profiles/${id}`;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = id;
+      return link;
+    }
+
+    function makeJoinLobbyLink(lobbyId, ownerSteamId) {
+      const id = typeof lobbyId === "string" ? lobbyId.trim() : String(lobbyId || "").trim();
+      if (!/^\d+$/.test(id)) return null;
+
+      const owner = typeof ownerSteamId === "string" ? ownerSteamId.trim() : "";
+      const link = document.createElement("a");
+      link.className = "join-lobby-link";
+      link.href = /^\d{17}$/.test(owner)
+        ? `steam://joinlobby/394360/${id}/${owner}`
+        : `steam://joinlobby/394360/${id}`;
+      link.title = "Open Hearts of Iron IV and join this lobby";
+      link.textContent = id;
+      return link;
+    }
+
     function renderSummary(filtered) {
       el.statusBadge.className = "badge";
       if (state.status === "ok") {
@@ -733,7 +779,7 @@
       if (filtered.length === 0) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
-        cell.colSpan = 7;
+        cell.colSpan = 8;
         cell.className = "empty-state";
         cell.textContent = state.lobbies.length === 0
           ? "No active lobbies returned."
@@ -838,13 +884,29 @@
         }
         row.appendChild(checksumTd);
 
-        // 6. CSteamID
+        // 6. Lobby ID
         const idTd = document.createElement("td");
         idTd.className = "mono";
-        idTd.textContent = lobby.lobby_id;
+        const joinLink = makeJoinLobbyLink(lobby.lobby_id, meta.CSTEAMID);
+        if (joinLink) {
+          idTd.appendChild(joinLink);
+        } else {
+          idTd.textContent = lobby.lobby_id;
+        }
         row.appendChild(idTd);
 
-        // 7. Actions
+        // 7. Host Steam profile
+        const hostTd = document.createElement("td");
+        hostTd.className = "mono";
+        const hostLink = makeSteamProfileLink(meta.CSTEAMID);
+        if (hostLink) {
+          hostTd.appendChild(hostLink);
+        } else {
+          hostTd.textContent = "-";
+        }
+        row.appendChild(hostTd);
+
+        // 8. Actions
         const actionsTd = document.createElement("td");
         const actions = document.createElement("div");
         actions.className = "actions";
@@ -887,7 +949,7 @@
           const rawRow = document.createElement("tr");
           rawRow.className = "raw-row";
           const rawCell = document.createElement("td");
-          rawCell.colSpan = 7;
+          rawCell.colSpan = 8;
 
           const entries = Object.entries(meta);
           if (entries.length === 0) {
@@ -901,7 +963,12 @@
               keyEl.textContent = k;
               const valEl = document.createElement("div");
               valEl.className = "meta-val";
-              valEl.textContent = v;
+              const profileLink = k === "CSTEAMID" ? makeSteamProfileLink(v) : null;
+              if (profileLink) {
+                valEl.appendChild(profileLink);
+              } else {
+                valEl.textContent = v;
+              }
               grid.appendChild(keyEl);
               grid.appendChild(valEl);
             }

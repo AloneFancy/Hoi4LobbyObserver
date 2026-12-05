@@ -126,6 +126,8 @@ Press **Ctrl+C** in the terminal to stop the server.
 
 - Click **Refresh Now** (or reload the page) to query Steamworks immediately, or choose an **Auto-refresh** interval (`Off`, `10s`, `20s`, `30s`, `60s`).
 - Filter lobbies by name, mod, description, version, checksum, `CSteamID`, join phase (including excluding a phase), access (open/password/unknown), or open slots.
+- Open the host's Steam profile from the `CSTEAMID` metadata link when a valid SteamID is present.
+- Click a Lobby ID to launch Hearts of Iron IV through Steam and attempt to join that lobby.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
 ## Troubleshooting
