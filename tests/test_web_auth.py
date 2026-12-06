@@ -323,6 +323,26 @@ class HostedFriendEndpointTests(unittest.TestCase):
                 urlopen(f"{base_url}/api/companion/data")
             self.assertEqual(error.exception.code, 401)
             error.exception.close()
+
+            logout_request = Request(
+                f"{base_url}/api/auth/logout",
+                headers={
+                    "Cookie": f"{SESSION_COOKIE}={cookie}",
+                    "Origin": service.origin,
+                    "X-CSRF-Token": str(auth["csrf_token"]),
+                },
+                method="POST",
+            )
+            with urlopen(logout_request) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn("Max-Age=0", response.headers["Set-Cookie"])
+
+            status_request = Request(
+                f"{base_url}/api/auth/status",
+                headers={"Cookie": f"{SESSION_COOKIE}={cookie}"},
+            )
+            with urlopen(status_request) as response:
+                self.assertFalse(json.loads(response.read())["authenticated"])
         finally:
             server.shutdown()
             server.server_close()
