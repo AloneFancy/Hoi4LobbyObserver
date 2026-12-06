@@ -367,9 +367,23 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
                 return
             self._serve_steam_profile(int(raw_steam_id))
             return
-        if parsed.path == "/favicon.ico":
-            self.send_response(HTTPStatus.NO_CONTENT)
-            self.end_headers()
+        static_assets = {
+            "/favicon.ico": (
+                "assets/undead_cowboy_favicon.ico",
+                "image/x-icon",
+            ),
+            "/assets/undead_cowboy_favicon.ico": (
+                "assets/undead_cowboy_favicon.ico",
+                "image/x-icon",
+            ),
+            "/assets/undead_cowboy_logo.png": (
+                "assets/undead_cowboy_logo.png",
+                "image/png",
+            ),
+        }
+        if parsed.path in static_assets:
+            filename, content_type = static_assets[parsed.path]
+            self._serve_static_asset(filename, content_type)
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
@@ -720,6 +734,25 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_static_asset(self, filename: str, content_type: str) -> None:
+        asset_path = self.server.service.index_path.parent / filename
+        if not asset_path.is_file():
+            asset_path = Path(__file__).resolve().parent / "static" / filename
+        try:
+            body = asset_path.read_bytes()
+        except OSError as error:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"error": f"Could not load static asset: {error}"},
+            )
+            return
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "public, max-age=86400")
         self.end_headers()
         self.wfile.write(body)
 

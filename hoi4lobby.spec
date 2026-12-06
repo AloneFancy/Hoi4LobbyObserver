@@ -7,7 +7,11 @@ a = Analysis(
     [str(project_root / "main.py")],
     pathex=[str(project_root)],
     binaries=[],
-    datas=[(str(project_root / "static" / "index.html"), "static")],
+    datas=[
+        (str(project_root / "static" / "index.html"), "static"),
+        (str(project_root / "static" / "assets" / "undead_cowboy_favicon.ico"), "static/assets"),
+        (str(project_root / "static" / "assets" / "undead_cowboy_logo.png"), "static/assets"),
+    ],
     hiddenimports=["parser", "steam_client", "web_server"],
     hookspath=[],
     hooksconfig={},

@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>__GAME_NAME__ Lobby Monitor</title>
+  <link rel="icon" href="/assets/undead_cowboy_favicon.ico" type="image/x-icon">
   <style>
     [hidden] {
       display: none !important;
@@ -59,6 +60,19 @@
       justify-content: space-between;
       gap: 16px;
       margin-bottom: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-logo {
+      width: 72px;
+      height: 72px;
+      flex: 0 0 auto;
+      object-fit: contain;
     }
 
     .title-group h1 {
@@ -762,12 +776,15 @@
 <body data-game-name="__GAME_NAME__" data-app-id="__APP_ID__">
   <div class="container">
     <header>
-      <div class="title-group">
-        <h1>
-          __GAME_NAME__ Lobby Monitor
-          <span class="appid-pill">AppID __APP_ID__</span>
-        </h1>
-        <p class="subtitle">Worldwide Steamworks matchmaking lobby browser</p>
+      <div class="brand">
+        <img class="brand-logo" src="/assets/undead_cowboy_logo.png" alt="Undead Cowboy">
+        <div class="title-group">
+          <h1>
+            __GAME_NAME__ Lobby Monitor
+            <span class="appid-pill">AppID __APP_ID__</span>
+          </h1>
+          <p class="subtitle">Worldwide Steamworks matchmaking lobby browser</p>
+        </div>
       </div>
       <div class="refresh-controls">
         <label class="control-box" for="autoRefreshSelect">
