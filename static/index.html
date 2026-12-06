@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>__GAME_NAME__ Lobby Monitor</title>
   <style>
+    [hidden] {
+      display: none !important;
+    }
+
     :root {
       --bg: #0d1117;
       --surface: #151b23;
@@ -204,6 +208,136 @@
       border: 1px solid var(--border);
       border-radius: var(--radius);
       background: var(--surface);
+    }
+
+    .friend-presence-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .friend-presence-help {
+      margin: 8px 0 0;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
+    .friend-auth-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .friend-auth-status,
+    .friend-pairing-instructions {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      overflow-wrap: anywhere;
+    }
+
+    .friend-pairing-instructions p {
+      margin-top: 8px;
+    }
+
+    .friend-pairing-command-box {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-top: 8px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-elevated);
+    }
+
+    .friend-pairing-command-box pre {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .friend-pairing-command-status {
+      display: block;
+      min-height: 1em;
+      margin-top: 6px;
+    }
+
+    .friend-presence-list {
+      display: grid;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .friend-presence-card {
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-elevated);
+    }
+
+    .friend-presence-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      padding: 6px 8px;
+    }
+
+    .friend-presence-avatar {
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      border-radius: 6px;
+      background: #0b1016;
+    }
+
+    .friend-presence-identity {
+      display: grid;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .friend-presence-name {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-weight: 600;
+    }
+
+    .friend-presence-status {
+      color: var(--text-muted);
+      font-size: 0.74rem;
+    }
+
+    .friend-presence-toggle {
+      flex: 0 0 auto;
+      padding: 4px 8px;
+    }
+
+    .friend-presence-expanded {
+      padding: 8px 10px 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .friend-presence-details {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      overflow-wrap: anywhere;
+    }
+
+    .friend-presence-expanded .meta-grid {
+      margin-top: 8px;
+      grid-template-columns: minmax(90px, 140px) minmax(0, 1fr);
+      font-size: 0.74rem;
     }
 
     .room-inspect-form {
@@ -676,6 +810,35 @@
       </div>
     </section>
 
+    <section class="room-inspect-card" aria-label="Steam friends playing HOI4">
+      <div class="friend-presence-header">
+        <strong>Friends playing Hearts of Iron IV</strong>
+        <button id="friendLobbiesButton" class="btn-primary" type="button" hidden>
+          Check friends
+        </button>
+      </div>
+      <p class="friend-presence-help">
+        Shows friends visible to Steam. This never joins a lobby; details appear only when shared.
+      </p>
+      <div id="friendAuthControls" class="friend-auth-controls" hidden>
+        <span id="friendAuthStatus" class="friend-auth-status" role="status"></span>
+        <a id="steamLoginLink" class="btn-ghost" href="/auth/steam/login" hidden>Sign in with Steam</a>
+        <button id="companionPairButton" class="btn-ghost" type="button" hidden>Pair this PC</button>
+        <button id="companionDisconnectButton" class="btn-ghost" type="button" hidden>Disconnect PC</button>
+        <button id="steamLogoutButton" class="btn-ghost" type="button" hidden>Sign out to switch account</button>
+      </div>
+      <div id="friendPairingInstructions" class="friend-pairing-instructions" hidden>
+        <p>On the PC running Steam, open PowerShell in the app folder and run:</p>
+        <div class="friend-pairing-command-box">
+          <pre><code id="friendPairingCommand" class="mono"></code></pre>
+          <button id="friendPairingCopyButton" class="btn-ghost" type="button">Copy command</button>
+        </div>
+        <p id="friendPairingExpiry"></p>
+        <span id="friendPairingCopyStatus" class="friend-pairing-command-status" role="status" aria-live="polite"></span>
+      </div>
+      <div id="friendLobbiesResult" class="room-inspect-result" role="status" aria-live="polite"></div>
+    </section>
+
     <section class="room-inspect-card" aria-label="Inspect lobby by ID">
       <strong>Inspect a lobby by room ID</strong>
       <form id="roomInspectForm" class="room-inspect-form">
@@ -786,6 +949,11 @@
       joinedIds: new Set(),
       countdownSeconds: 20,
       timerId: null,
+      friendAuthMode: "local",
+      friendAuth: null,
+      friendAuthTimerId: null,
+      friendDataLoaded: false,
+      friendDataLoading: false,
     };
 
     const el = {
@@ -810,6 +978,19 @@
       roomIdInput: document.getElementById("roomIdInput"),
       roomInspectButton: document.getElementById("roomInspectButton"),
       roomInspectResult: document.getElementById("roomInspectResult"),
+      friendLobbiesButton: document.getElementById("friendLobbiesButton"),
+      friendLobbiesResult: document.getElementById("friendLobbiesResult"),
+      friendAuthControls: document.getElementById("friendAuthControls"),
+      friendAuthStatus: document.getElementById("friendAuthStatus"),
+      steamLoginLink: document.getElementById("steamLoginLink"),
+      companionPairButton: document.getElementById("companionPairButton"),
+      companionDisconnectButton: document.getElementById("companionDisconnectButton"),
+      steamLogoutButton: document.getElementById("steamLogoutButton"),
+      friendPairingInstructions: document.getElementById("friendPairingInstructions"),
+      friendPairingCommand: document.getElementById("friendPairingCommand"),
+      friendPairingCopyButton: document.getElementById("friendPairingCopyButton"),
+      friendPairingExpiry: document.getElementById("friendPairingExpiry"),
+      friendPairingCopyStatus: document.getElementById("friendPairingCopyStatus"),
     };
 
     function setLoading(isLoading) {
@@ -1445,6 +1626,306 @@
       }
     }
 
+    function renderFriendLobbies(data) {
+      el.friendLobbiesResult.replaceChildren();
+      if (data.status !== "ok") {
+        el.friendLobbiesResult.textContent = data.error || "Could not read Steam friend presence.";
+        return;
+      }
+
+      const accountName = data.account?.name || "signed-in account";
+      const friends = Array.isArray(data.friends) ? data.friends : [];
+      const summary = document.createElement("div");
+      summary.className = "room-inspect-summary";
+      summary.textContent = `${friends.length} friend${friends.length === 1 ? "" : "s"} playing HOI4 · Steam: ${accountName}`;
+      el.friendLobbiesResult.appendChild(summary);
+
+      if (friends.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = "No friends currently share that they are playing this game.";
+        el.friendLobbiesResult.appendChild(empty);
+        return;
+      }
+
+      const cards = document.createElement("div");
+      cards.className = "friend-presence-list";
+      for (const [index, friend] of friends.entries()) {
+        const card = document.createElement("article");
+        card.className = "friend-presence-card";
+
+        const row = document.createElement("div");
+        row.className = "friend-presence-row";
+
+        const avatar = document.createElement("canvas");
+        avatar.width = 64;
+        avatar.height = 64;
+        avatar.className = "friend-presence-avatar";
+        drawSteamAvatar(avatar, friend);
+
+        const identity = document.createElement("div");
+        identity.className = "friend-presence-identity";
+        const profileLink = makeSteamProfileLink(friend.steam_id);
+        if (profileLink) {
+          profileLink.classList.add("friend-presence-name");
+          profileLink.textContent = friend.name || friend.steam_id;
+          identity.appendChild(profileLink);
+        } else {
+          const name = document.createElement("span");
+          name.className = "friend-presence-name";
+          name.textContent = friend.name || "Unknown Steam friend";
+          identity.appendChild(name);
+        }
+
+        const status = document.createElement("span");
+        status.className = "friend-presence-status";
+        status.textContent = friend.lobby_id ? "Lobby shared" : "Lobby not shared";
+        identity.appendChild(status);
+
+        const detailsPanel = document.createElement("div");
+        detailsPanel.className = "friend-presence-expanded";
+        detailsPanel.id = `friend-presence-details-${index}`;
+        detailsPanel.hidden = true;
+
+        const toggle = document.createElement("button");
+        toggle.className = "btn-ghost friend-presence-toggle";
+        toggle.type = "button";
+        toggle.textContent = "See more";
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.setAttribute("aria-controls", detailsPanel.id);
+        toggle.addEventListener("click", () => {
+          const expanded = detailsPanel.hidden;
+          detailsPanel.hidden = !expanded;
+          toggle.textContent = expanded ? "See less" : "See more";
+          toggle.setAttribute("aria-expanded", String(expanded));
+        });
+
+        row.append(avatar, identity, toggle);
+
+        const presence = friend.presence || {};
+        const metadata = Object.entries(friend.lobby_metadata || {});
+        const detailLines = [];
+        if (presence.country) detailLines.push(`Country: ${presence.country}`);
+        if (presence.year) detailLines.push(`Year: ${presence.year}`);
+        if (friend.lobby_id) {
+          detailLines.push(`Lobby ID: ${friend.lobby_id}`);
+          if (metadata.length === 0 && !friend.lobby_metadata_error) {
+            detailLines.push("No displayable lobby metadata was shared.");
+          }
+        } else {
+          detailLines.push("Steam did not share a lobby ID; lobby metadata is unavailable.");
+        }
+        if (friend.lobby_metadata_error) detailLines.push(friend.lobby_metadata_error);
+        const detailText = document.createElement("div");
+        detailText.className = "friend-presence-details";
+        detailText.textContent = detailLines.join(" · ") || "No additional details available.";
+        detailsPanel.appendChild(detailText);
+
+        if (metadata.length > 0) {
+          const grid = document.createElement("div");
+          grid.className = "meta-grid";
+          for (const [key, value] of metadata) {
+            const keyEl = document.createElement("div");
+            keyEl.className = "meta-key";
+            keyEl.textContent = key;
+            const valueEl = document.createElement("div");
+            valueEl.className = "meta-val";
+            valueEl.textContent = value;
+            grid.append(keyEl, valueEl);
+          }
+          detailsPanel.appendChild(grid);
+        }
+
+        card.append(row, detailsPanel);
+        cards.appendChild(card);
+      }
+      el.friendLobbiesResult.appendChild(cards);
+    }
+
+    async function checkFriendLobbies() {
+      if (state.friendDataLoading) return;
+      state.friendDataLoading = true;
+      el.friendLobbiesButton.disabled = true;
+      el.friendLobbiesButton.textContent = "Checking...";
+      el.friendLobbiesResult.textContent = state.friendAuthMode === "hosted"
+        ? "Loading your companion's latest Steam friend presence..."
+        : "Checking friends' visible Steam presence...";
+      try {
+        const endpoint = state.friendAuthMode === "hosted"
+          ? "/api/companion/data"
+          : "/api/steam/friends/lobbies";
+        const response = await fetch(endpoint, { cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || `Steam request failed (${response.status}).`);
+        }
+        if (data.status === "companion_disconnected") {
+          state.friendDataLoaded = false;
+          el.friendLobbiesResult.textContent = "Your companion is not connected. Pair the PC running Steam first.";
+          return;
+        }
+        renderFriendLobbies(data);
+        state.friendDataLoaded = true;
+      } catch (error) {
+        el.friendLobbiesResult.textContent = `Could not check Steam friends: ${error.message}`;
+      } finally {
+        state.friendDataLoading = false;
+        el.friendLobbiesButton.disabled = (
+          state.friendAuthMode === "hosted"
+          && state.friendAuth?.companion_connected !== true
+        );
+        el.friendLobbiesButton.textContent = "Check friends";
+      }
+    }
+
+    el.friendLobbiesButton.addEventListener("click", checkFriendLobbies);
+
+    function updateFriendAuthControls(auth) {
+      const wasConnected = state.friendAuth?.companion_connected === true;
+      state.friendAuth = auth;
+      const authenticated = auth.authenticated === true;
+      const connected = auth.companion_connected === true;
+      if (!authenticated || (wasConnected && !connected)) {
+        state.friendDataLoaded = false;
+        el.friendLobbiesResult.replaceChildren();
+      }
+      el.friendAuthControls.hidden = false;
+      el.steamLoginLink.hidden = authenticated;
+      el.companionPairButton.hidden = !authenticated || connected;
+      el.companionDisconnectButton.hidden = !authenticated || !connected;
+      el.steamLogoutButton.hidden = !authenticated;
+      el.friendLobbiesButton.hidden = !authenticated;
+      el.friendLobbiesButton.disabled = !connected;
+      el.companionPairButton.textContent = el.friendPairingInstructions.hidden
+        ? "Pair this PC"
+        : "Generate new pairing code";
+      if (!authenticated) {
+        el.friendAuthStatus.textContent = "Sign in with the Steam account you want to view.";
+        el.friendPairingInstructions.hidden = true;
+        return;
+      }
+      if (connected) {
+        el.friendAuthStatus.textContent = `Steam account ${auth.steam_id} · companion connected`;
+      } else if (!el.friendPairingInstructions.hidden) {
+        el.friendAuthStatus.textContent = "Waiting for the matching Steam companion to connect…";
+      } else {
+        el.friendAuthStatus.textContent = `Steam account ${auth.steam_id} · companion not connected`;
+      }
+    }
+
+    async function refreshFriendAuthStatus() {
+      const response = await fetch("/api/auth/status", { cache: "no-store" });
+      if (!response.ok) {
+        throw new Error(`Authentication status request failed (${response.status}).`);
+      }
+      const auth = await response.json();
+      state.friendAuthMode = auth.mode === "hosted" ? "hosted" : "local";
+      if (state.friendAuthMode === "local") {
+        el.friendAuthControls.hidden = true;
+        el.friendLobbiesButton.hidden = false;
+        return;
+      }
+      updateFriendAuthControls(auth);
+      if (
+        auth.authenticated
+        && auth.companion_connected
+        && !state.friendDataLoaded
+        && !state.friendDataLoading
+      ) {
+        checkFriendLobbies();
+      }
+    }
+
+    async function postHostedAction(endpoint) {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "X-CSRF-Token": state.friendAuth?.csrf_token || "" },
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || `Request failed (${response.status}).`);
+      }
+      return data;
+    }
+
+    el.companionPairButton.addEventListener("click", async () => {
+      el.companionPairButton.disabled = true;
+      try {
+        const pairing = await postHostedAction("/api/companion/pair");
+        el.friendPairingInstructions.hidden = false;
+        el.friendPairingCommand.textContent =
+          `python companion.py --server "${pairing.server_url}" --pair-code "${pairing.pair_code}"`;
+        el.friendPairingExpiry.textContent =
+          `This one-time code expires in ${pairing.expires_in} seconds.`;
+        el.friendPairingCopyButton.textContent = "Copy command";
+        el.friendPairingCopyStatus.textContent = "";
+        el.friendAuthStatus.textContent = "Waiting for the matching Steam companion to connect…";
+      } catch (error) {
+        el.friendAuthStatus.textContent = `Could not create pairing code: ${error.message}`;
+      } finally {
+        el.companionPairButton.disabled = false;
+      }
+    });
+
+    el.friendPairingCopyButton.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(el.friendPairingCommand.textContent || "");
+        el.friendPairingCopyButton.textContent = "Copied";
+        el.friendPairingCopyStatus.textContent = "Command copied to clipboard.";
+      } catch {
+        el.friendPairingCopyButton.textContent = "Copy failed";
+        el.friendPairingCopyStatus.textContent =
+          "Clipboard access failed. Select and copy the command above.";
+      }
+    });
+
+    el.companionDisconnectButton.addEventListener("click", async () => {
+      try {
+        await postHostedAction("/api/companion/disconnect");
+        el.friendPairingInstructions.hidden = true;
+        state.friendDataLoaded = false;
+        await refreshFriendAuthStatus();
+        el.friendLobbiesResult.replaceChildren();
+      } catch (error) {
+        el.friendAuthStatus.textContent = `Could not disconnect companion: ${error.message}`;
+      }
+    });
+
+    el.steamLogoutButton.addEventListener("click", async () => {
+      try {
+        await postHostedAction("/api/auth/logout");
+        state.friendAuth = null;
+        state.friendDataLoaded = false;
+        el.friendPairingInstructions.hidden = true;
+        el.friendLobbiesResult.replaceChildren();
+        await refreshFriendAuthStatus();
+      } catch (error) {
+        el.friendAuthStatus.textContent = `Could not sign out: ${error.message}`;
+      }
+    });
+
+    async function startFriendAuthStatusPolling() {
+      try {
+        await refreshFriendAuthStatus();
+      } catch (error) {
+        state.friendAuthMode = "hosted";
+        el.friendAuthControls.hidden = false;
+        el.friendAuthStatus.textContent = `Could not verify sign-in status: ${error.message}`;
+        el.friendLobbiesButton.hidden = true;
+      }
+      if (state.friendAuthMode === "local") return;
+      if (state.friendAuthTimerId !== null) clearInterval(state.friendAuthTimerId);
+      state.friendAuthTimerId = setInterval(async () => {
+        if (state.friendAuthMode !== "hosted") return;
+        try {
+          await refreshFriendAuthStatus();
+        } catch (error) {
+          el.friendAuthStatus.textContent = `Could not verify companion status: ${error.message}`;
+        }
+      }, 10000);
+    }
+
     el.roomInspectForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const lobbyId = el.roomIdInput.value.trim();
@@ -1518,6 +1999,7 @@
     resetCountdown();
     startCountdownTimer();
     fetchLobbies(false);
+    startFriendAuthStatusPolling();
   </script>
 </body>
 </html>

@@ -8,6 +8,7 @@ import webbrowser
 
 from steam_client import SteamworksError
 from web_server import LobbyHTTPServer, LobbyService
+from web_auth import HostedAuthError, HostedFriendService
 
 
 DEFAULT_HOST = "127.0.0.1"
@@ -45,12 +46,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     raw_argv = sys.argv[1:] if argv is None else argv
     args = parse_args(raw_argv)
-    service = LobbyService()
+    service: LobbyService | None = None
     server: LobbyHTTPServer | None = None
     try:
+        auth_service = HostedFriendService.from_environment()
+        service = LobbyService()
         service.start()
-        server = LobbyHTTPServer((args.host, args.port), service)
+        server = LobbyHTTPServer((args.host, args.port), service, auth_service)
         url = f"http://{args.host}:{server.server_port}"
+        if auth_service is not None:
+            url = f"{auth_service.public_base_url} (Steam web sign-in enabled)"
         print(
             f"{service.game_name} Lobby Monitor running at {url} "
             f"(AppID {service.app_id}; Ctrl+C to stop)."
@@ -65,8 +70,9 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("\nStopped.")
         return 0
-    except SteamworksError as error:
-        print(f"Steamworks error for {service.game_name}: {error}", file=sys.stderr)
+    except (HostedAuthError, SteamworksError) as error:
+        game_name = service.game_name if service is not None else "Configured game"
+        print(f"Startup error for {game_name}: {error}", file=sys.stderr)
         return 1
     except OSError as error:
         print(f"Server error for {service.game_name}: {error}", file=sys.stderr)
@@ -74,7 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if server is not None:
             server.server_close()
-        service.close()
+        if service is not None:
+            service.close()
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import datetime, timezone
 from html import escape
+from http.cookies import CookieError, SimpleCookie
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -22,6 +23,15 @@ from steam_client import (
     SteamClient,
     SteamRequestTimeout,
     SteamworksError,
+)
+from web_auth import (
+    LOGIN_STATE_COOKIE,
+    MAX_COMPANION_BODY_BYTES,
+    SESSION_COOKIE,
+    HostedAuthError,
+    HostedFriendService,
+    clear_cookie_header,
+    cookie_header,
 )
 
 
@@ -153,6 +163,18 @@ class LobbyService:
             self._requests.put((future, execute_inspection))
         return future.result()
 
+    def get_friend_lobbies(self) -> dict[str, Any]:
+        future: Future[dict[str, Any]] = Future()
+
+        def execute_friend_query(client: SteamClient) -> dict[str, Any]:
+            return client.get_friend_lobbies()
+
+        with self._lock:
+            if self._closed:
+                raise SteamworksError("Lobby service is closed.")
+            self._requests.put((future, execute_friend_query))
+        return future.result()
+
     def get_steam_profile(self, steam_id: int) -> dict[str, Any]:
         key = str(steam_id)
         with self._lock:
@@ -274,8 +296,10 @@ class LobbyHTTPServer(ThreadingHTTPServer):
         self,
         server_address: tuple[str, int],
         service: LobbyService,
+        auth_service: HostedFriendService | None = None,
     ) -> None:
         self.service = service
+        self.auth_service = auth_service
         super().__init__(server_address, LobbyRequestHandler)
 
 
@@ -300,6 +324,39 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/health":
             self._send_json(HTTPStatus.OK, {"status": "ok"})
             return
+        if parsed.path == "/api/auth/status":
+            self._serve_auth_status()
+            return
+        if parsed.path == "/auth/steam/login":
+            self._start_steam_login()
+            return
+        if parsed.path == "/auth/steam/callback":
+            try:
+                query = parse_qs(
+                    parsed.query,
+                    keep_blank_values=True,
+                    max_num_fields=64,
+                )
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Too many sign-in fields."})
+                return
+            self._complete_steam_login(query)
+            return
+        if parsed.path == "/api/companion/data":
+            self._serve_companion_data()
+            return
+        if parsed.path == "/api/steam/friends/lobbies":
+            if not self._is_local_request():
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {
+                        "status": "error",
+                        "error": "Friend presence is available only from this PC.",
+                    },
+                )
+                return
+            self._serve_friend_lobbies()
+            return
         if parsed.path.startswith("/api/steam/profile/"):
             raw_steam_id = parsed.path.removeprefix("/api/steam/profile/")
             if not raw_steam_id.isascii() or not raw_steam_id.isdecimal():
@@ -316,10 +373,46 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
+    def _is_local_request(self) -> bool:
+        try:
+            if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                return False
+        except ValueError:
+            return False
+
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        origin_host = urlparse(origin).hostname
+        if origin_host is None:
+            return False
+        try:
+            return ipaddress.ip_address(origin_host).is_loopback
+        except ValueError:
+            return origin_host.lower() == "localhost"
+
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path in ("/api/refresh", "/api/lobbies/refresh"):
             self._serve_lobbies(force_refresh=True)
+            return
+        if parsed.path == "/api/auth/logout":
+            self._serve_logout()
+            return
+        if parsed.path == "/api/companion/pair":
+            self._serve_create_pairing()
+            return
+        if parsed.path == "/api/companion/claim":
+            self._serve_claim_pairing()
+            return
+        if parsed.path == "/api/companion/update":
+            self._serve_companion_update()
+            return
+        if parsed.path == "/api/companion/stop":
+            self._serve_companion_stop()
+            return
+        if parsed.path == "/api/companion/disconnect":
+            self._serve_companion_disconnect()
             return
         if parsed.path == "/api/join":
             self._serve_join()
@@ -328,6 +421,285 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
             self._serve_inspect()
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+
+    def _serve_auth_status(self) -> None:
+        if self.server.auth_service is None:
+            self._send_json(HTTPStatus.OK, {"mode": "local", "authenticated": False})
+            return
+        self._send_json(
+            HTTPStatus.OK,
+            self.server.auth_service.auth_status(
+                self._get_cookie(SESSION_COOKIE)
+            ),
+        )
+
+    def _start_steam_login(self) -> None:
+        if self.server.auth_service is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"status": "error", "error": "Hosted Steam sign-in is not configured."},
+            )
+            return
+        try:
+            location, state = self.server.auth_service.start_login()
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self.send_response(HTTPStatus.FOUND)
+        self.send_header("Location", location)
+        self.send_header(
+            "Set-Cookie",
+            cookie_header(
+                LOGIN_STATE_COOKIE,
+                state,
+                secure=self.server.auth_service.secure_cookies,
+                max_age=300,
+            ),
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def _complete_steam_login(self, query: dict[str, list[str]]) -> None:
+        if self.server.auth_service is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"status": "error", "error": "Hosted Steam sign-in is not configured."},
+            )
+            return
+        if any(len(values) != 1 for values in query.values()):
+            self._send_auth_error(HostedAuthError("Steam returned duplicate sign-in fields."))
+            return
+        parameters = {key: values[0] for key, values in query.items()}
+        try:
+            session_cookie, _ = self.server.auth_service.complete_login(
+                parameters,
+                self._get_cookie(LOGIN_STATE_COOKIE),
+            )
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header("Location", "/")
+        self.send_header(
+            "Set-Cookie",
+            cookie_header(
+                SESSION_COOKIE,
+                session_cookie,
+                secure=self.server.auth_service.secure_cookies,
+                max_age=12 * 60 * 60,
+            ),
+        )
+        self.send_header(
+            "Set-Cookie",
+            clear_cookie_header(
+                LOGIN_STATE_COOKIE,
+                secure=self.server.auth_service.secure_cookies,
+            ),
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def _serve_logout(self) -> None:
+        service = self.server.auth_service
+        if service is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Hosted sign-in is disabled."})
+            return
+        if not self._is_expected_origin():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "Invalid request origin."})
+            return
+        try:
+            service.logout(
+                self._get_cookie(SESSION_COOKIE),
+                self.headers.get("X-CSRF-Token", ""),
+            )
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self.send_response(HTTPStatus.OK)
+        self.send_header(
+            "Set-Cookie",
+            clear_cookie_header(SESSION_COOKIE, secure=service.secure_cookies),
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _serve_create_pairing(self) -> None:
+        service = self.server.auth_service
+        if service is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Hosted sign-in is disabled."})
+            return
+        if not self._is_expected_origin():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "Invalid request origin."})
+            return
+        try:
+            payload = service.create_pairing(
+                self._get_cookie(SESSION_COOKIE),
+                self.headers.get("X-CSRF-Token", ""),
+            )
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self._send_json(HTTPStatus.OK, payload)
+
+    def _serve_claim_pairing(self) -> None:
+        service = self.server.auth_service
+        if service is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Hosted sign-in is disabled."})
+            return
+        if self.headers.get("Origin") and not self._is_expected_origin():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "Invalid request origin."})
+            return
+        body = self._read_json_body(4096)
+        if body is None:
+            return
+        code = body.get("pair_code")
+        steam_id = body.get("steam_id")
+        if not isinstance(code, str) or not isinstance(steam_id, str):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "error": "pair_code and steam_id are required."},
+            )
+            return
+        try:
+            payload = service.claim_pairing(code, steam_id)
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self._send_json(HTTPStatus.OK, payload)
+
+    def _serve_companion_update(self) -> None:
+        service = self.server.auth_service
+        if service is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Hosted sign-in is disabled."})
+            return
+        if self.headers.get("Origin"):
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"status": "error", "error": "Companion updates must be sent by the local agent."},
+            )
+            return
+        authorization = self.headers.get("Authorization", "")
+        scheme, separator, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not separator or not token or len(token) > 256:
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"status": "error", "error": "Companion authorization is required."},
+            )
+            return
+        body = self._read_json_body(MAX_COMPANION_BODY_BYTES)
+        if body is None:
+            return
+        try:
+            payload = service.update_companion(token, body)
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self._send_json(HTTPStatus.OK, payload)
+
+    def _serve_companion_stop(self) -> None:
+        service = self.server.auth_service
+        if service is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Hosted sign-in is disabled."})
+            return
+        authorization = self.headers.get("Authorization", "")
+        scheme, separator, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not separator or not token or len(token) > 256:
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"status": "error", "error": "Companion authorization is required."},
+            )
+            return
+        try:
+            service.stop_companion(token)
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self._send_json(HTTPStatus.OK, {"status": "ok"})
+
+    def _serve_companion_disconnect(self) -> None:
+        service = self.server.auth_service
+        if service is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Hosted sign-in is disabled."})
+            return
+        if not self._is_expected_origin():
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "Invalid request origin."})
+            return
+        try:
+            service.disconnect_companion(
+                self._get_cookie(SESSION_COOKIE),
+                self.headers.get("X-CSRF-Token", ""),
+            )
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self._send_json(HTTPStatus.OK, {"status": "ok"})
+
+    def _serve_companion_data(self) -> None:
+        service = self.server.auth_service
+        if service is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"status": "error", "error": "Hosted sign-in is disabled."},
+            )
+            return
+        try:
+            payload = service.friend_data(self._get_cookie(SESSION_COOKIE))
+        except HostedAuthError as error:
+            self._send_auth_error(error)
+            return
+        self._send_json(HTTPStatus.OK, payload)
+
+    def _get_cookie(self, name: str) -> str:
+        try:
+            cookies = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return ""
+        morsel = cookies.get(name)
+        return morsel.value if morsel is not None else ""
+
+    def _read_json_body(self, max_bytes: int) -> dict[str, Any] | None:
+        content_length = self.headers.get("Content-Length", "")
+        if not content_length.isascii() or not content_length.isdecimal():
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "A valid JSON body is required."})
+            return None
+        if len(content_length) > 10 or int(content_length) > max_bytes:
+            self._send_json(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                {"error": "Request body is too large."},
+            )
+            return None
+        try:
+            body = json.loads(self.rfile.read(int(content_length)))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Request body must be valid JSON."})
+            return None
+        if not isinstance(body, dict):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Request body must be a JSON object."})
+            return None
+        return body
+
+    def _is_expected_origin(self) -> bool:
+        service = self.server.auth_service
+        origin = self.headers.get("Origin")
+        if service is None or not origin:
+            return False
+        parsed = urlparse(origin)
+        return (
+            parsed.scheme in ("https", "http")
+            and parsed.netloc == urlparse(service.origin).netloc
+            and parsed.scheme == urlparse(service.origin).scheme
+            and not parsed.path
+            and not parsed.params
+            and not parsed.query
+            and not parsed.fragment
+        )
+
+    def _send_auth_error(self, error: HostedAuthError) -> None:
+        self._send_json(
+            HTTPStatus(error.status_code),
+            {"status": "error", "error": str(error)},
+        )
 
     def _serve_index(self) -> None:
         index_path = self.server.service.index_path
@@ -376,6 +748,19 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
         }
         http_status = status_map.get(payload.get("status", "ok"), HTTPStatus.OK)
         self._send_json(http_status, payload)
+
+    def _serve_friend_lobbies(self) -> None:
+        try:
+            payload = self.server.service.get_friend_lobbies()
+        except (SteamworksError, ValueError) as error:
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"status": "error", "error": str(error), "friends": []},
+            )
+            return
+
+        payload["fetched_at"] = datetime.now(timezone.utc).isoformat()
+        self._send_json(HTTPStatus.OK, payload)
 
     def _serve_steam_profile(self, steam_id: int) -> None:
         if steam_id <= 0 or steam_id > 0xFFFFFFFFFFFFFFFF:

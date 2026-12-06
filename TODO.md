@@ -17,6 +17,10 @@ into a public online web application with **Sign in through Steam**.
   visitor's 64-bit `SteamID` (`CSteamID`), **not** an OAuth token for calling
   `ISteamMatchmaking` on their behalf. Therefore, lobby querying on a public web
   server must be decoupled from visitor login.
+- **Per-visitor friend presence:** the optional Steam OpenID and local
+  companion flow is implemented. Each visitor's companion reads that visitor's
+  local Steam client and relays the data to the matching web session; OpenID
+  alone is not treated as permission to read private friends lists.
 
 ---
 
@@ -52,19 +56,29 @@ into a public online web application with **Sign in through Steam**.
 
 ## 3. Online User Authentication ("Sign in through Steam")
 
-- [ ] **Implement Steam OpenID 2.0 endpoints:**
+- [x] **Implement optional Steam OpenID 2.0 endpoints:**
   - `GET /auth/steam/login` — redirect users to
     `https://steamcommunity.com/openid/login` with `openid.ns`,
     `openid.mode=checkid_setup`, `openid.return_to`, and `openid.realm`.
   - `GET /auth/steam/callback` — validate the signed OpenID response server-side
     by posting `openid.mode=check_authentication` back to Steam's OpenID endpoint
     and parsing the verified 64-bit `SteamID` from `openid.claimed_id`.
-  - `POST /auth/logout` — clear user session.
-- [ ] **Session & CSRF protection:**
-  - Issue `HttpOnly`, `Secure`, `SameSite=Lax` session cookies backed by Redis
-    or signed tokens (`itsdangerous` / JWT with rotation).
-  - Enforce CSRF protection on state-changing routes (`POST /auth/logout`, saved
-    filters, favorites).
+  - `POST /api/auth/logout` — clear the in-memory visitor session.
+- [x] **Session & CSRF protection:**
+  - Use signed `HttpOnly`, `SameSite=Lax` cookies; `Secure` is enabled for HTTPS.
+  - Enforce session-bound CSRF tokens and same-origin checks on browser actions.
+  - Session data is intentionally in memory only; process restart requires users
+    to sign in and pair again.
+- [x] **Visitor-owned friend presence via companion:**
+  - Pair with a short-lived, single-use code and verify that the companion's
+    SteamID matches the signed-in web account.
+  - Relay only allowlisted friend presence and lobby metadata in memory; no
+    Steam password, Steam Guard code, or Web API key is requested.
+  - Run `companion.py` beside the user's signed-in Steam client; the companion
+    sends updates over HTTPS and can be stopped from its terminal.
+- [ ] **Deploy hosted sign-in:** configure `PUBLIC_BASE_URL` and a random
+  `SESSION_SECRET`, publish the Steam OpenID callback over HTTPS, and validate
+  the flow on the production domain.
 - [ ] **Steam Web API enrichment (server-side only):**
   - Register a **Steam Web API Key** (`STEAM_WEB_API_KEY` env var — never expose
     it to the frontend).

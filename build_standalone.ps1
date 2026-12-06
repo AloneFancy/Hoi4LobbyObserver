@@ -32,7 +32,14 @@ if (Test-Path $LocalDll) {
     Copy-Item $LocalDll $DistDir -Force
     Write-Host "Copied local steam_api64.dll into $DistDir (for local use; do not redistribute without Valve SDK permission)."
 } else {
-    Write-Warning "steam_api64.dll not found in project root; copy win64\steam_api64.dll into $DistDir before running hoi4lobby.exe."
+    Write-Warning "steam_api64.dll not found in project root; copy win64\steam_api64.dll into $DistDir before running either executable."
+}
+
+Write-Host "Building local Steam companion..."
+& $VenvPython -m PyInstaller --clean --noconfirm --distpath $DistDir (Join-Path $ProjectRoot "companion.spec")
+if ($LASTEXITCODE -ne 0) {
+    throw "PyInstaller failed while building hoi4lobby-companion.exe."
 }
 
 Write-Host "Standalone build complete: $DistDir\hoi4lobby.exe"
+Write-Host "Companion build complete: $DistDir\hoi4lobby-companion.exe"
