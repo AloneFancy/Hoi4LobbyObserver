@@ -142,6 +142,7 @@ Press **Ctrl+C** in the terminal to stop the server.
 
 - Click **Refresh Now** (or reload the page) to query Steamworks immediately, or choose an **Auto-refresh** interval (`Off`, `10s`, `20s`, `30s`, `60s`).
 - Filter lobbies by name, mod, description, version, checksum, `CSteamID`, join phase (including excluding a phase), access (open/password/unknown), or open slots.
+- Click **Check friends** to show Steam friends who currently share HOI4 game presence, including published country/year Rich Presence. If Steam shares a lobby ID, the monitor also requests that lobby's public metadata without joining it. This uses the Steam account already signed in to the local Steam client; it does not ask for Steam credentials.
 - Open the host's Steam profile from Steamworks `GetLobbyOwner`; `CSTEAMID` metadata is used as a fallback.
 - Click a **Lobby ID** to open Hearts of Iron IV through Steam and attempt to
   join that lobby.
@@ -156,6 +157,60 @@ Press **Ctrl+C** in the terminal to stop the server.
   metadata and member profiles, then leaves. It does not bypass Steam's access
   rules, and other members may briefly see your account join.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
+
+## Hosted Steam sign-in with a local companion
+
+The hosted friend viewer is opt-in. Without the environment variables below,
+the app keeps its existing local-only Steam account behavior.
+
+The web server signs visitors in with Steam OpenID, which identifies the visitor
+but does not grant access to private friends lists. A paired companion on the
+visitor's PC uses their already signed-in Steam desktop client to query visible
+HOI4 friend presence. The SteamID reported by the companion must match the
+SteamID signed into the website. Steam passwords and Steam Guard codes are
+never requested or sent to the server.
+
+Configure the hosted server with its public HTTPS origin and a random session
+secret (at least 32 bytes):
+
+```powershell
+$env:PUBLIC_BASE_URL = "https://lobbies.example.com"
+$env:SESSION_SECRET = python -c "import secrets; print(secrets.token_urlsafe(48))"
+python main.py --host 127.0.0.1 --port 8000
+```
+
+Place an HTTPS reverse proxy in front of the server and set
+`PUBLIC_BASE_URL` to the exact public origin, without a path. Steam OpenID must
+be able to redirect to that origin. The local app still requires a Windows host
+with Steam and `steam_api64.dll` for its worldwide lobby collector; that
+hosting account is not used to read a visitor's friends. No Steam Web API key
+is used for friend data.
+
+After signing in on the website, click **Pair this PC** and run the displayed
+command on the PC where that same Steam account is signed in:
+
+```powershell
+python companion.py --server "https://lobbies.example.com" --pair-code "<one-time-code>"
+```
+
+The standalone bundle also includes `hoi4lobby-companion.exe`; keep
+`steam_api64.dll`, `steam_appid.txt`, and `game_name.txt` beside it, then use:
+
+```powershell
+.\hoi4lobby-companion.exe --server "https://lobbies.example.com" --pair-code "<one-time-code>"
+```
+
+The pairing code expires after five minutes. Keep the companion running while
+viewing friends; press **Ctrl+C** to stop it. It sends snapshots in memory to
+the hosted service, which exposes them only to the matching signed-in session.
+The application does not write friend snapshots or sessions to a database;
+sessions and live snapshots are discarded when they expire or the server
+restarts. The hosting provider or reverse proxy may still keep its own
+connection logs.
+
+Only friends whose HOI4 game presence is shared by Steam appear. Lobby IDs and
+allowlisted metadata are shown only when Steam shares them; this does not
+bypass a friend's privacy settings. The companion does not join any lobby.
 
 ## Troubleshooting
 
@@ -223,6 +278,13 @@ Endpoints:
   metadata and member profiles, then leaves; send
   `{"lobby_id":"<Steam lobby ID>"}` as JSON. Steam access rules still apply.
 - `GET /api/health` — returns `{"status": "ok"}`
+- `GET /api/steam/friends/lobbies` — checks the signed-in Steam account's visible friends list for friends currently playing the configured game; returns only published country/year presence and, when Steam provides a lobby ID, safe lobby metadata. This endpoint is restricted to loopback requests and does not join any lobby.
+- `GET /api/auth/status` — reports local mode or the current hosted Steam sign-in session
+- `GET /auth/steam/login` and `GET /auth/steam/callback` — start and validate Steam OpenID sign-in when hosted auth is configured
+- `POST /api/auth/logout` — ends the current in-memory web session
+- `POST /api/companion/pair` — creates a short-lived pairing code for the signed-in visitor
+- `POST /api/companion/claim` and `POST /api/companion/update` — companion-only pairing and in-memory friend snapshot relay
+- `GET /api/companion/data` — returns the live snapshot only to its matching signed-in web session
 
 Timeouts and Steam errors are returned cleanly in the JSON response and shown in
 the webpage banner while keeping the last cached lobby snapshot if available. If

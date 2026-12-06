@@ -7,3 +7,9 @@ dist/
 steam_api64.dll
 *.exe
 Makefile
+tests/
+!tests/
+tests/*
+!tests/test_friend_presence_api.py
+!tests/test_web_auth.py
+.env

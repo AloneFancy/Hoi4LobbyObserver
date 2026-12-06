@@ -13,6 +13,7 @@ dependencies = []
 
 [project.scripts]
 hoi4lobby = "main:main"
+hoi4lobby-companion = "companion:run"
 
 [tool.setuptools]
-py-modules = ["main", "parser", "steam_client", "web_server"]
+py-modules = ["companion", "main", "parser", "steam_client", "web_auth", "web_server"]

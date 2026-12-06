@@ -15,10 +15,26 @@ from parser import LobbyInfo, parse_lobby
 
 
 WORLDWIDE_DISTANCE_FILTER: Final[int] = 3
+FRIEND_FLAG_IMMEDIATE: Final[int] = 0x04
 LOBBY_MATCH_LIST_CALLBACK_ID: Final[int] = 510
 LOBBY_ENTER_CALLBACK_ID: Final[int] = 504
 LOBBY_DATA_KEY_BUFFER_SIZE: Final[int] = 256
 LOBBY_DATA_VALUE_BUFFER_SIZE: Final[int] = 8192
+FRIEND_PRESENCE_KEYS: Final[frozenset[str]] = frozenset({"country", "year"})
+FRIEND_LOBBY_METADATA_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "CSTEAMID",
+        "checksum",
+        "desc",
+        "join_phase",
+        "mod",
+        "name",
+        "password",
+        "status",
+        "tags",
+        "version",
+    }
+)
 LOBBY_ENTER_RESPONSES: Final[dict[int, str]] = {
     1: "Joined the lobby.",
     2: "The lobby no longer exists.",
@@ -53,6 +69,16 @@ class _LobbyEnterResult(ctypes.Structure):
         ("chat_permissions", ctypes.c_uint32),
         ("locked", ctypes.c_bool),
         ("enter_response", ctypes.c_uint32),
+    ]
+
+
+class _FriendGameInfo(ctypes.Structure):
+    _fields_ = [
+        ("game_id", ctypes.c_uint64),
+        ("game_ip", ctypes.c_uint32),
+        ("game_port", ctypes.c_uint16),
+        ("query_port", ctypes.c_uint16),
+        ("lobby_id", ctypes.c_uint64),
     ]
 
 
@@ -192,11 +218,60 @@ class SteamClient:
         self._get_friends.argtypes = []
         self._get_friends.restype = ctypes.c_void_p
 
+        self._get_user = self._resolve_first_export(
+            "SteamAPI_SteamUser_v023",
+            "SteamAPI_SteamUser_v022",
+            "SteamAPI_SteamUser_v021",
+            "SteamAPI_SteamUser_v020",
+        )
+        self._get_user.argtypes = []
+        self._get_user.restype = ctypes.c_void_p
+
+        api.SteamAPI_ISteamUser_GetSteamID.argtypes = [ctypes.c_void_p]
+        api.SteamAPI_ISteamUser_GetSteamID.restype = ctypes.c_uint64
+        api.SteamAPI_ISteamFriends_GetPersonaName.argtypes = [ctypes.c_void_p]
+        api.SteamAPI_ISteamFriends_GetPersonaName.restype = ctypes.c_char_p
         api.SteamAPI_ISteamFriends_GetFriendPersonaName.argtypes = [
             ctypes.c_void_p,
             ctypes.c_uint64,
         ]
         api.SteamAPI_ISteamFriends_GetFriendPersonaName.restype = ctypes.c_char_p
+        api.SteamAPI_ISteamFriends_GetFriendCount.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+        ]
+        api.SteamAPI_ISteamFriends_GetFriendCount.restype = ctypes.c_int
+        api.SteamAPI_ISteamFriends_GetFriendByIndex.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_int,
+        ]
+        api.SteamAPI_ISteamFriends_GetFriendByIndex.restype = ctypes.c_uint64
+        api.SteamAPI_ISteamFriends_GetFriendGamePlayed.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+            ctypes.POINTER(_FriendGameInfo),
+        ]
+        api.SteamAPI_ISteamFriends_GetFriendGamePlayed.restype = ctypes.c_bool
+        api.SteamAPI_ISteamFriends_GetFriendRichPresenceKeyCount.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+        ]
+        api.SteamAPI_ISteamFriends_GetFriendRichPresenceKeyCount.restype = ctypes.c_int
+        api.SteamAPI_ISteamFriends_GetFriendRichPresenceKeyByIndex.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+            ctypes.c_int,
+        ]
+        api.SteamAPI_ISteamFriends_GetFriendRichPresenceKeyByIndex.restype = (
+            ctypes.c_char_p
+        )
+        api.SteamAPI_ISteamFriends_GetFriendRichPresence.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+            ctypes.c_char_p,
+        ]
+        api.SteamAPI_ISteamFriends_GetFriendRichPresence.restype = ctypes.c_char_p
         api.SteamAPI_ISteamFriends_GetMediumFriendAvatar.argtypes = [
             ctypes.c_void_p,
             ctypes.c_uint64,
@@ -261,6 +336,10 @@ class SteamClient:
                 ctypes.c_int,
                 [ctypes.c_void_p, ctypes.c_uint64],
             ),
+            "SteamAPI_ISteamMatchmaking_RequestLobbyData": (
+                ctypes.c_bool,
+                [ctypes.c_void_p, ctypes.c_uint64],
+            ),
             "SteamAPI_ISteamMatchmaking_GetLobbyDataByIndex": (
                 ctypes.c_bool,
                 [
@@ -318,10 +397,11 @@ class SteamClient:
         self._matchmaking = self._get_matchmaking()
         self._utils = self._get_utils()
         self._friends = self._get_friends()
-        if not self._matchmaking or not self._utils or not self._friends:
+        self._user = self._get_user()
+        if not self._matchmaking or not self._utils or not self._friends or not self._user:
             self.close()
             raise SteamworksError(
-                "Steamworks matchmaking, friends, or utilities interface is unavailable."
+                "Steamworks matchmaking, friends, user, or utilities interface is unavailable."
             )
 
     def close(self) -> None:
@@ -519,6 +599,139 @@ class SteamClient:
             "avatar_width": width.value,
             "avatar_height": height.value,
         }
+
+    def get_friend_lobbies(self) -> dict[str, object]:
+        if not self._initialized:
+            raise SteamworksError("Steamworks has not been initialized.")
+        self._ensure_connected()
+
+        account_id = int(
+            self._api.SteamAPI_ISteamUser_GetSteamID(self._user)
+        )
+        if account_id == 0:
+            raise SteamworksError("Steam did not provide the signed-in account ID.")
+        account_name_bytes = self._api.SteamAPI_ISteamFriends_GetPersonaName(
+            self._friends
+        )
+        account_name = (
+            account_name_bytes.decode("utf-8", errors="replace").strip()
+            if isinstance(account_name_bytes, bytes)
+            else ""
+        )
+
+        friend_count = int(
+            self._api.SteamAPI_ISteamFriends_GetFriendCount(
+                self._friends, FRIEND_FLAG_IMMEDIATE
+            )
+        )
+        if friend_count < 0:
+            raise SteamworksError("Steam could not read the signed-in user's friends.")
+
+        friends: list[dict[str, object]] = []
+        for index in range(friend_count):
+            friend_id = int(
+                self._api.SteamAPI_ISteamFriends_GetFriendByIndex(
+                    self._friends, index, FRIEND_FLAG_IMMEDIATE
+                )
+            )
+            if friend_id == 0:
+                continue
+
+            game_info = _FriendGameInfo()
+            is_playing = self._api.SteamAPI_ISteamFriends_GetFriendGamePlayed(
+                self._friends, friend_id, ctypes.byref(game_info)
+            )
+            if not is_playing or (game_info.game_id & 0xFFFFFF) != self.app_id:
+                continue
+
+            presence = self._get_friend_presence(friend_id)
+            lobby_id = int(game_info.lobby_id)
+            friend: dict[str, object] = {
+                "steam_id": str(friend_id),
+                **self.get_profile_info(friend_id),
+                "presence": presence,
+                "lobby_id": str(lobby_id) if lobby_id else "",
+                "lobby_metadata": {},
+                "lobby_metadata_error": "",
+            }
+            if lobby_id:
+                try:
+                    friend["lobby_metadata"] = self._request_lobby_metadata(lobby_id)
+                except SteamworksError as error:
+                    friend["lobby_metadata_error"] = str(error)
+            friends.append(friend)
+
+        return {
+            "status": "ok",
+            "account": {
+                "steam_id": str(account_id),
+                "name": account_name,
+            },
+            "friend_count": friend_count,
+            "friends": friends,
+        }
+
+    def _get_friend_presence(self, steam_id: int) -> dict[str, str]:
+        presence: dict[str, str] = {}
+        key_count = int(
+            self._api.SteamAPI_ISteamFriends_GetFriendRichPresenceKeyCount(
+                self._friends, steam_id
+            )
+        )
+        if key_count < 0:
+            raise SteamworksError(
+                f"Steam returned an invalid Rich Presence key count for friend {steam_id}."
+            )
+        for index in range(key_count):
+            key_bytes = (
+                self._api.SteamAPI_ISteamFriends_GetFriendRichPresenceKeyByIndex(
+                    self._friends, steam_id, index
+                )
+            )
+            if not isinstance(key_bytes, bytes):
+                continue
+            key = key_bytes.decode("utf-8", errors="replace")
+            if key not in FRIEND_PRESENCE_KEYS:
+                continue
+            value_bytes = self._api.SteamAPI_ISteamFriends_GetFriendRichPresence(
+                self._friends, steam_id, key_bytes
+            )
+            if isinstance(value_bytes, bytes):
+                value = value_bytes.decode("utf-8", errors="replace").strip()
+                if value:
+                    presence[key] = value[:256]
+        return presence
+
+    def _request_lobby_metadata(self, lobby_id: int) -> dict[str, str]:
+        if not self._api.SteamAPI_ISteamMatchmaking_RequestLobbyData(
+            self._matchmaking, lobby_id
+        ):
+            raise SteamworksError(
+                f"Steam could not request metadata for lobby {lobby_id}."
+            )
+
+        deadline = time.monotonic() + min(self._timeout_seconds, 3.0)
+        while True:
+            self._ensure_connected()
+            self._api.SteamAPI_RunCallbacks()
+            data_count = self.get_lobby_data_count(lobby_id)
+            if data_count < 0:
+                raise SteamworksError(
+                    f"Steam returned an invalid metadata count for lobby {lobby_id}."
+                )
+            if data_count > 0:
+                metadata: dict[str, str] = {}
+                for index in range(data_count):
+                    key, value = self.get_lobby_data_by_index(lobby_id, index)
+                    if key in FRIEND_LOBBY_METADATA_KEYS:
+                        metadata[key] = value
+                return metadata
+            if time.monotonic() >= deadline:
+                raise SteamRequestTimeout(
+                    f"Steam did not provide metadata for lobby {lobby_id} "
+                    f"within {min(self._timeout_seconds, 3.0):g} seconds."
+                )
+            time.sleep(0.1)
 
     def inspect_lobby(self, lobby_id: int) -> dict[str, object]:
         joined, message = self.join_lobby(lobby_id)
