@@ -7,3 +7,4 @@ dist/
 steam_api64.dll
 *.exe
 Makefile
+.env
