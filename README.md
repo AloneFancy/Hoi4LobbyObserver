@@ -1,5 +1,7 @@
 [![CI/CD](https://github.com/AloneFancy/Hoi4LobbyObserver/actions/workflows/release-standalone.yml/badge.svg)](https://github.com/AloneFancy/Hoi4LobbyObserver/actions/workflows/release-standalone.yml)
 [![Latest Release](https://img.shields.io/github/v/release/AloneFancy/Hoi4LobbyObserver?label=latest%20release)](https://github.com/AloneFancy/Hoi4LobbyObserver/releases/latest) 
+[![License](https://img.shields.io/github/license/AloneFancy/Hoi4LobbyObserver)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 
 # HOI4 Lobby Monitor
 
