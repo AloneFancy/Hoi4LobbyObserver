@@ -34,5 +34,12 @@ description: Use when changing Steam OpenID, HTTP authentication, CSRF/origin ch
    cross-session cases as applicable. Keep network identity verification
    injectable for deterministic tests.
 
+## Release handoff
+
+Before tagging a standalone release that includes feature work merged into
+`main`, add concise, user-facing highlights of those changes to the `body` in
+`.github/workflows/release-standalone.yml`. Keep the existing ZIP and Steamworks
+DLL/setup details.
+
 Explain any change to collected data, retention, visibility, or deployment
 assumptions in the documentation.

@@ -24,6 +24,13 @@ on it.
 6. Run targeted tests and report what changed, what was verified, and any
    remaining design trade-off.
 
+## Release handoff
+
+Before tagging a standalone release that includes feature work merged into
+`main`, add concise, user-facing highlights of those changes to the `body` in
+`.github/workflows/release-standalone.yml`. Keep the existing ZIP and Steamworks
+DLL/setup details.
+
 ## Deliverable
 
 For non-trivial changes, briefly describe the affected flow, the boundary

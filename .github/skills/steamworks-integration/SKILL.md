@@ -29,5 +29,12 @@ process and owns its own local `SteamClient`.
 6. Verify 64-bit ID serialization and packaging/configuration lookup when a
    change affects IDs, startup, or frozen executables.
 
+## Release handoff
+
+Before tagging a standalone release that includes feature work merged into
+`main`, add concise, user-facing highlights of those changes to the `body` in
+`.github/workflows/release-standalone.yml`. Keep the existing ZIP and Steamworks
+DLL/setup details.
+
 Never commit or redistribute `steam_api64.dll`. Do not bypass Steam access
 controls or imply that lobby inspection joins are invisible to other members.

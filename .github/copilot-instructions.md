@@ -40,6 +40,10 @@ boundaries or request/data flows.
   with `python -m unittest discover -s tests -v`.
 - Update the README or architecture docs when user-facing behavior, setup, or
   system boundaries change.
+- Before tagging a standalone release that includes feature work merged into
+  `main`, update the `body` in `.github/workflows/release-standalone.yml` with
+  concise, user-facing highlights of those changes. Preserve the ZIP and
+  Steamworks DLL/setup details; don't leave the release description generic.
 
 For focused workflows, use the skills in `.github/skills/`:
 
