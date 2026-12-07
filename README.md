@@ -145,9 +145,10 @@ Press **Ctrl+C** in the terminal to stop the server.
 - Bookmark players manually with their 17-digit SteamID64, or categorize members
   from **Inspect a lobby by room ID**. Categories include **Newcomer**,
   **Developing**, **Repeat Mistakes**, **Average**, **Skilled**, and **Expert**.
-  Existing **Repeat Mistakes** bookmarks receive a gently pulsing red highlight
-  and **Expert** bookmarks a green highlight during inspection; these are your
-  saved labels, not automatic judgments of unbookmarked players. Categories can
+  Existing **Repeat Mistakes** bookmarks receive a prominent, smoothly pulsing
+  red highlight and **Expert** bookmarks a green highlight during inspection.
+  These are your saved labels, not automatic judgments of unbookmarked players.
+  Categories can
   be changed or removed in the collapsible sidebar. Bookmarks are saved in this
   browser profile only; they are not sent to the server or synchronized to
   other devices.

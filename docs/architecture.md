@@ -53,9 +53,9 @@ stores the SteamID64, optional display name, and category in that browser
 origin's `localStorage`; it does not add a server endpoint, database, or
 companion payload. Bookmarks are not shared across browsers or devices and can
 be cleared with that browser's site data. During inspection, bookmarked
-`Repeat Mistakes` players receive a gently pulsing red highlight and `Expert`
-players receive a green highlight. The UI does not infer a player's category or
-evaluate unbookmarked players.
+`Repeat Mistakes` players receive a prominent, smoothly pulsing red highlight;
+`Expert` players receive a green highlight. The UI does not infer a player's
+category or evaluate unbookmarked players.
 
 ### Optional hosted sign-in and friend presence
 

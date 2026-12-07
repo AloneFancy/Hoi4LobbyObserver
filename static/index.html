@@ -656,14 +656,14 @@
 
     .room-inspect-member.bookmark-highlight-guidance {
       border-color: var(--err);
-      background-color: rgba(248, 81, 73, 0.15);
-      box-shadow: inset 3px 0 var(--err);
+      background-color: rgba(248, 81, 73, 0.25);
+      box-shadow: inset 4px 0 var(--err), 0 0 12px rgba(248, 81, 73, 0.18);
       animation: bookmark-guidance-heartbeat 1.5s ease-in-out infinite;
     }
 
     @keyframes bookmark-guidance-heartbeat {
-      0%, 100% { background-color: rgba(248, 81, 73, 0.15); }
-      50% { background-color: rgba(248, 81, 73, 0.45); }
+      0%, 100% { background-color: rgba(248, 81, 73, 0.25); }
+      50% { background-color: rgba(248, 81, 73, 0.7); }
     }
 
     .room-inspect-member.bookmark-highlight-expert {
@@ -1076,7 +1076,7 @@
 
       .room-inspect-member.bookmark-highlight-guidance {
         animation: none;
-        background-color: rgba(248, 81, 73, 0.24);
+        background-color: rgba(248, 81, 73, 0.4);
       }
     }
 
