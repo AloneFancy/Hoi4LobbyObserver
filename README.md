@@ -142,6 +142,15 @@ Press **Ctrl+C** in the terminal to stop the server.
 
 - Click **Refresh Now** (or reload the page) to query Steamworks immediately, or choose an **Auto-refresh** interval (`Off`, `10s`, `20s`, `30s`, `60s`).
 - Filter lobbies by name, mod, description, version, checksum, `CSteamID`, join phase (including excluding a phase), access (open/password/unknown), or open slots.
+- Bookmark players manually with their 17-digit SteamID64, or categorize members
+  from **Inspect a lobby by room ID**. Categories include **Newcomer**,
+  **Developing**, **Repeat Mistakes**, **Average**, **Skilled**, and **Expert**.
+  Existing **Repeat Mistakes** bookmarks receive a gently pulsing red highlight
+  and **Expert** bookmarks a green highlight during inspection; these are your
+  saved labels, not automatic judgments of unbookmarked players. Categories can
+  be changed or removed in the collapsible sidebar. Bookmarks are saved in this
+  browser profile only; they are not sent to the server or synchronized to
+  other devices.
 - Click **Check friends** to show Steam friends who currently share HOI4 game presence, including published country/year Rich Presence. If Steam shares a lobby ID, the monitor also requests that lobby's public metadata without joining it. This uses the Steam account already signed in to the local Steam client; it does not ask for Steam credentials.
 - Open the host's Steam profile from Steamworks `GetLobbyOwner`; `CSTEAMID` metadata is used as a fallback.
 - Click a **Lobby ID** to open Hearts of Iron IV through Steam and attempt to

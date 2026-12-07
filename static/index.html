@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>__GAME_NAME__ Lobby Monitor</title>
-  <link rel="icon" href="/assets/undead_cowboy_favicon.ico" type="image/x-icon">
+  <link rel="icon" href="assets/undead_cowboy_favicon.ico" type="image/x-icon">
   <style>
     [hidden] {
       display: none !important;
@@ -29,7 +29,9 @@
       --err-soft: rgba(248, 81, 73, 0.15);
       --blue: #58a6ff;
       --blue-soft: rgba(88, 166, 255, 0.14);
-      --radius: 10px;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow-card: 0 12px 30px rgba(0, 0, 0, 0.18);
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
     }
@@ -48,9 +50,219 @@
     }
 
     .container {
-      max-width: 1320px;
+      max-width: 1600px;
       margin: 0 auto;
-      padding: 24px 20px 48px;
+      padding: 28px clamp(14px, 2.4vw, 32px) 48px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(250px, 290px) minmax(0, 1fr);
+      align-items: start;
+      gap: 18px;
+    }
+
+    .workspace.bookmarks-collapsed {
+      grid-template-columns: 112px minmax(0, 1fr);
+    }
+
+    .app-main {
+      min-width: 0;
+    }
+
+    .bookmark-sidebar {
+      min-width: 0;
+      position: sticky;
+      top: 16px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-card);
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .bookmark-sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .bookmark-sidebar-header h2 {
+      margin: 0;
+      font-size: 1rem;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+
+    .bookmark-sidebar-intro,
+    .bookmark-category-description,
+    .bookmark-status {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+    }
+
+    .bookmark-sidebar-intro {
+      margin: 0 0 10px;
+    }
+
+    .bookmark-category-guide {
+      margin: 8px 0;
+      color: var(--text-muted);
+      font-size: 0.76rem;
+    }
+
+    .bookmark-category-guide summary {
+      cursor: pointer;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .bookmark-category-guide ul {
+      display: grid;
+      gap: 6px;
+      margin: 8px 0;
+      padding-left: 18px;
+    }
+
+    .bookmark-form {
+      display: grid;
+      gap: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .bookmark-form label {
+      display: grid;
+      gap: 4px;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+    }
+
+    .bookmark-form input,
+    .bookmark-form select,
+    .bookmark-category-select {
+      width: 100%;
+      min-width: 0;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--surface-elevated);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.8rem;
+    }
+
+    .bookmark-form .btn-primary {
+      justify-content: center;
+      padding: 7px 10px;
+      font-size: 0.82rem;
+    }
+
+    .bookmark-status {
+      min-height: 1.2em;
+      margin: 8px 0;
+      overflow-wrap: anywhere;
+    }
+
+    .bookmark-category-group {
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .bookmark-category-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 0.83rem;
+      font-weight: 700;
+    }
+
+    .bookmark-category-description {
+      margin: 3px 0 6px;
+    }
+
+    .bookmark-entry {
+      display: grid;
+      gap: 5px;
+      padding: 7px 0;
+      border-top: 1px solid rgba(58, 71, 92, 0.5);
+    }
+
+    .bookmark-entry-identity {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .bookmark-entry-name {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .bookmark-entry-id {
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      overflow-wrap: anywhere;
+    }
+
+    .bookmark-entry-actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px;
+    }
+
+    .bookmark-entry-actions .btn-ghost {
+      padding: 4px 7px;
+      font-size: 0.72rem;
+    }
+
+    .bookmark-empty {
+      padding: 12px 4px;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
+    .bookmark-sidebar.is-collapsed {
+      padding: 8px;
+    }
+
+    .bookmark-sidebar.is-collapsed .bookmark-sidebar-header {
+      justify-content: center;
+      margin: 0;
+    }
+
+    .bookmark-sidebar.is-collapsed .bookmark-sidebar-header h2 {
+      display: none;
+    }
+
+    .bookmark-sidebar.is-collapsed .bookmark-sidebar-toggle {
+      width: 100%;
+      padding: 7px 4px;
+    }
+
+    .bookmark-sidebar-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .bookmark-sidebar-toggle svg {
+      width: 15px;
+      height: 15px;
+      flex: 0 0 15px;
     }
 
     header {
@@ -59,35 +271,47 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: linear-gradient(135deg, rgba(28, 36, 48, 0.96), rgba(21, 27, 35, 0.96));
+      box-shadow: var(--shadow-card);
     }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 14px;
+      min-width: 0;
+      gap: 12px;
     }
 
     .brand-logo {
-      width: 72px;
-      height: 72px;
+      width: 56px;
+      height: 56px;
       flex: 0 0 auto;
       object-fit: contain;
     }
 
+    .title-group {
+      min-width: 0;
+    }
+
     .title-group h1 {
       margin: 0;
-      font-size: 1.55rem;
+      font-size: clamp(1.15rem, 1.7vw, 1.55rem);
       letter-spacing: 0.01em;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 6px 10px;
+      line-height: 1.25;
     }
 
     .appid-pill {
       font-family: var(--mono);
-      font-size: 0.75rem;
-      padding: 2px 8px;
+      font-size: 0.7rem;
+      padding: 3px 8px;
       border-radius: 999px;
       background: var(--accent-soft);
       color: var(--accent);
@@ -97,7 +321,7 @@
 
     .subtitle {
       margin: 4px 0 0;
-      font-size: 0.9rem;
+      font-size: 0.84rem;
       color: var(--text-muted);
     }
 
@@ -120,19 +344,32 @@
       color: var(--text-muted);
     }
 
-    select, input[type="search"] {
+    select,
+    input[type="text"],
+    input[type="search"] {
+      min-height: 38px;
       background: var(--surface-elevated);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
       font-size: 0.875rem;
       font-family: inherit;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
 
-    select:focus, input[type="search"]:focus, button:focus-visible {
+    select:focus,
+    input[type="text"]:focus,
+    input[type="search"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+      outline: none;
+    }
+
+    button:focus-visible,
+    a:focus-visible {
       outline: 2px solid var(--accent);
-      outline-offset: 1px;
+      outline-offset: 3px;
     }
 
     .btn-primary {
@@ -142,7 +379,7 @@
       background: var(--accent);
       color: #11161d;
       border: none;
-      border-radius: var(--radius);
+      border-radius: var(--radius-sm);
       padding: 9px 16px;
       font-size: 0.9rem;
       font-weight: 700;
@@ -167,16 +404,20 @@
       background: var(--surface-elevated);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 7px;
+      border-radius: var(--radius-sm);
       padding: 5px 10px;
       font-size: 0.78rem;
       cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
     }
 
     .btn-ghost:hover {
       background: var(--surface-hover);
       border-color: var(--border-strong);
+    }
+
+    .btn-ghost:active:not(:disabled) {
+      transform: translateY(1px);
     }
 
     .btn-ghost:disabled {
@@ -205,23 +446,37 @@
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
+      gap: 14px;
+      margin-bottom: 18px;
     }
 
     .stat-card {
-      background: var(--surface);
+      min-height: 92px;
+      background: linear-gradient(145deg, var(--surface-elevated), var(--surface));
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 12px 14px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow-card);
     }
 
     .room-inspect-card {
-      margin-bottom: 16px;
-      padding: 14px;
+      margin-bottom: 18px;
+      padding: 16px;
       border: 1px solid var(--border);
       border-radius: var(--radius);
       background: var(--surface);
+      box-shadow: var(--shadow-card);
+    }
+
+    .room-inspect-card > strong,
+    .friend-presence-header > strong {
+      font-size: 0.98rem;
+      letter-spacing: 0.005em;
+    }
+
+    .room-inspect-card > strong {
+      display: block;
+      margin-bottom: 4px;
     }
 
     .friend-presence-header {
@@ -399,6 +654,31 @@
       background: var(--surface-elevated);
     }
 
+    .room-inspect-member.bookmark-highlight-guidance {
+      border-color: var(--err);
+      background-color: rgba(248, 81, 73, 0.15);
+      box-shadow: inset 3px 0 var(--err);
+      animation: bookmark-guidance-heartbeat 1.5s ease-in-out infinite;
+    }
+
+    @keyframes bookmark-guidance-heartbeat {
+      0%, 100% { background-color: rgba(248, 81, 73, 0.15); }
+      50% { background-color: rgba(248, 81, 73, 0.45); }
+    }
+
+    .room-inspect-member.bookmark-highlight-expert {
+      border-color: var(--ok);
+      background: linear-gradient(110deg, var(--ok-soft), var(--surface-elevated));
+      box-shadow: inset 3px 0 var(--ok);
+    }
+
+    .room-inspect-member-main {
+      display: grid;
+      flex: 1;
+      gap: 6px;
+      min-width: 0;
+    }
+
     .room-inspect-member canvas {
       width: 36px;
       height: 36px;
@@ -423,15 +703,16 @@
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--text-muted);
-      margin-bottom: 4px;
+      margin-bottom: 6px;
     }
 
     .stat-value {
-      font-size: 1.25rem;
+      font-size: 1.35rem;
       font-weight: 700;
       display: flex;
       align-items: center;
       gap: 8px;
+      font-variant-numeric: tabular-nums;
     }
 
     .badge {
@@ -454,13 +735,14 @@
 
     .banner {
       display: none;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
       padding: 12px 14px;
       border-radius: var(--radius);
       font-size: 0.9rem;
       border: 1px solid rgba(248, 81, 73, 0.4);
       background: var(--err-soft);
       color: #ffd8d6;
+      box-shadow: var(--shadow-card);
     }
 
     .banner.warn {
@@ -484,12 +766,13 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      background: var(--surface);
+      gap: 14px;
+      background: linear-gradient(145deg, var(--surface-elevated), var(--surface));
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 12px 14px;
-      margin-bottom: 16px;
+      padding: 14px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow-card);
     }
 
     .search-wrap {
@@ -505,9 +788,15 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 14px;
+      gap: 10px 14px;
       font-size: 0.86rem;
       color: var(--text-muted);
+    }
+
+    .filter-group > label:not(.checkbox-label) {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
 
     .checkbox-label {
@@ -530,6 +819,7 @@
       border: 1px solid var(--border);
       border-radius: var(--radius);
       overflow: hidden;
+      box-shadow: var(--shadow-card);
     }
 
     .table-scroll {
@@ -555,19 +845,26 @@
     col.actions-column { width: 16%; }
 
     thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
       background: var(--surface-elevated);
       color: var(--text-muted);
       font-size: 0.76rem;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      padding: 11px 14px;
+      padding: 12px 14px;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
 
     tbody tr.lobby-row {
       border-bottom: 1px solid var(--border);
-      transition: background 0.12s ease;
+      transition: background 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    tbody tr.lobby-row:nth-child(even) {
+      background: rgba(255, 255, 255, 0.012);
     }
 
     tbody tr.lobby-row:hover {
@@ -575,7 +872,7 @@
     }
 
     tbody td {
-      padding: 12px 14px;
+      padding: 13px 14px;
       vertical-align: top;
     }
 
@@ -761,23 +1058,194 @@
     }
 
     .empty-state {
-      padding: 40px 20px;
+      padding: 52px 20px;
       text-align: center;
       color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+
+      .room-inspect-member.bookmark-highlight-guidance {
+        animation: none;
+        background-color: rgba(248, 81, 73, 0.24);
+      }
     }
 
     @media (max-width: 760px) {
+      .container {
+        padding: 14px 10px 32px;
+      }
+
+      header {
+        align-items: flex-start;
+        padding: 14px;
+      }
+
+      .brand-logo {
+        width: 44px;
+        height: 44px;
+      }
+
+      .refresh-controls {
+        width: 100%;
+      }
+
+      .control-box {
+        flex: 1;
+        justify-content: space-between;
+      }
+
+      .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px;
+      }
+
+      .stat-card {
+        min-height: 82px;
+        padding: 11px;
+      }
+
+      .stat-value {
+        font-size: 1.18rem;
+      }
+
+      .room-inspect-card {
+        padding: 13px;
+      }
+
+      .toolbar {
+        padding: 11px;
+      }
+
+      .search-wrap {
+        flex-basis: 100%;
+      }
+
+      .filter-group {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .filter-group > label:not(.checkbox-label) {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .filter-group select {
+        width: 100%;
+      }
+
+      .room-inspect-form input {
+        flex-basis: 100%;
+      }
+
+      .room-inspect-form button,
+      .refresh-controls > .btn-primary {
+        flex: 1;
+        justify-content: center;
+      }
+
       .meta-grid {
         grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 980px) {
+      .workspace {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .workspace.bookmarks-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .bookmark-sidebar {
+        position: static;
+        max-height: none;
+      }
+
+      .bookmark-sidebar.is-collapsed .bookmark-sidebar-header {
+        justify-content: space-between;
+      }
+
+      .bookmark-sidebar.is-collapsed .bookmark-sidebar-header h2 {
+        display: block;
       }
     }
   </style>
 </head>
 <body data-game-name="__GAME_NAME__" data-app-id="__APP_ID__">
   <div class="container">
+    <div class="workspace" id="workspace">
+      <aside class="bookmark-sidebar" id="bookmarkSidebar" aria-label="Player bookmarks">
+        <div class="bookmark-sidebar-header">
+          <h2>Player bookmarks <span id="bookmarkCount" class="badge badge-muted">0</span></h2>
+          <button
+            id="bookmarkSidebarToggle"
+            class="btn-ghost bookmark-sidebar-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="bookmarkSidebarContent">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M6.75 4.5h10.5c.83 0 1.5.67 1.5 1.5v14.25L12 16.5l-6.75 3.75V6c0-.83.67-1.5 1.5-1.5Z"/>
+            </svg>
+            <span id="bookmarkSidebarToggleLabel">Collapse</span>
+          </button>
+        </div>
+        <div id="bookmarkSidebarContent">
+          <p class="bookmark-sidebar-intro">
+            Saved only in this browser profile; categories are personal impressions.
+          </p>
+          <form id="playerBookmarkForm" class="bookmark-form">
+            <label>
+              SteamID64
+              <input
+                id="bookmarkSteamId"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                maxlength="17"
+                placeholder="17-digit Steam ID"
+                required>
+            </label>
+            <label>
+              Display name <span>(optional)</span>
+              <input
+                id="bookmarkDisplayName"
+                type="text"
+                maxlength="80"
+                autocomplete="off"
+                placeholder="Name to show">
+            </label>
+            <label>
+              Category
+              <select id="bookmarkCategory" required></select>
+            </label>
+            <button class="btn-primary" type="submit">Add player</button>
+          </form>
+          <details class="bookmark-category-guide">
+            <summary>Category guide</summary>
+            <ul id="bookmarkCategoryGuide"></ul>
+          </details>
+          <p id="bookmarkStatus" class="bookmark-status" role="status" aria-live="polite"></p>
+          <div id="bookmarkList"></div>
+        </div>
+      </aside>
+      <div class="app-main">
     <header>
       <div class="brand">
-        <img class="brand-logo" src="/assets/undead_cowboy_logo.png" alt="Undead Cowboy">
+        <img class="brand-logo" src="assets/undead_cowboy_logo.png" alt="Undead Cowboy">
         <div class="title-group">
           <h1>
             __GAME_NAME__ Lobby Monitor
@@ -949,9 +1417,145 @@
         </table>
       </div>
     </main>
+      </div>
+    </div>
   </div>
 
   <script>
+    const PLAYER_BOOKMARKS_STORAGE_KEY = "hoi4lobby.playerBookmarks.v1";
+    const PLAYER_BOOKMARK_CATEGORIES = [
+      {
+        id: "newcomer",
+        label: "Newcomer",
+        description: "Learning the core mechanics and building early experience.",
+      },
+      {
+        id: "developing",
+        label: "Developing",
+        description: "Has experience, with room to build consistency and game knowledge.",
+      },
+      {
+        id: "needs_guidance",
+        label: "Repeat Mistakes",
+        description: "Often repeats the same in-game mistakes; watch for whether they adapt.",
+        highlight: "guidance",
+      },
+      {
+        id: "average",
+        label: "Average",
+        description: "Comfortable with the core systems and around the typical level.",
+      },
+      {
+        id: "skilled",
+        label: "Skilled",
+        description: "Consistently performs above the typical level.",
+      },
+      {
+        id: "expert",
+        label: "Expert",
+        description: "Highly experienced and demonstrates advanced play.",
+        highlight: "expert",
+      },
+    ];
+    const PLAYER_BOOKMARK_CATEGORY_IDS = new Set(
+      PLAYER_BOOKMARK_CATEGORIES.map((category) => category.id)
+    );
+    const PLAYER_BOOKMARK_HIGHLIGHT_STYLES = {
+      guidance: {
+        cardClass: "bookmark-highlight-guidance",
+        badgeClass: "badge-err",
+      },
+      expert: {
+        cardClass: "bookmark-highlight-expert",
+        badgeClass: "badge-ok",
+      },
+    };
+
+    function loadPlayerBookmarks() {
+      let stored;
+      try {
+        stored = localStorage.getItem(PLAYER_BOOKMARKS_STORAGE_KEY);
+      } catch {
+        return {
+          bookmarks: [],
+          error: "Browser storage is unavailable; bookmarks could not be loaded.",
+          message: "",
+        };
+      }
+      if (stored === null) return { bookmarks: [], error: "", message: "" };
+
+      let parsed;
+      try {
+        parsed = JSON.parse(stored);
+      } catch {
+        return {
+          bookmarks: [],
+          error: "Saved bookmarks are invalid. Data was left untouched.",
+          message: "",
+        };
+      }
+      if (!Array.isArray(parsed)) {
+        return {
+          bookmarks: [],
+          error: "Saved bookmarks are invalid. Data was left untouched.",
+          message: "",
+        };
+      }
+
+      const seenIds = new Set();
+      let migrated = false;
+      const bookmarks = [];
+      for (const bookmark of parsed) {
+        if (
+          !bookmark
+          || typeof bookmark !== "object"
+          || typeof bookmark.steam_id !== "string"
+          || !/^\d{17}$/.test(bookmark.steam_id)
+          || typeof bookmark.name !== "string"
+          || bookmark.name.length > 80
+          || typeof bookmark.category !== "string"
+          || seenIds.has(bookmark.steam_id)
+        ) {
+          return {
+            bookmarks: [],
+            error: "Saved bookmarks are invalid. Data was left untouched.",
+            message: "",
+          };
+        }
+        const category = PLAYER_BOOKMARK_CATEGORY_IDS.has(bookmark.category)
+          ? bookmark.category
+          : "needs_guidance";
+        if (category !== bookmark.category) migrated = true;
+        seenIds.add(bookmark.steam_id);
+        bookmarks.push({
+          steam_id: bookmark.steam_id,
+          name: bookmark.name,
+          category,
+        });
+      }
+
+      if (migrated) {
+        try {
+          localStorage.setItem(
+            PLAYER_BOOKMARKS_STORAGE_KEY,
+            JSON.stringify(bookmarks)
+          );
+        } catch {
+          return {
+            bookmarks,
+            error: "Old bookmark categories could not be updated in browser storage.",
+            message: "",
+          };
+        }
+      }
+      return {
+        bookmarks,
+        error: "",
+        message: migrated ? "An older bookmark category was updated to Repeat Mistakes." : "",
+      };
+    }
+
+    const initialPlayerBookmarks = loadPlayerBookmarks();
     const state = {
       lobbies: [],
       fetchedAt: null,
@@ -971,9 +1575,25 @@
       friendAuthTimerId: null,
       friendDataLoaded: false,
       friendDataLoading: false,
+      playerBookmarks: initialPlayerBookmarks.bookmarks,
+      bookmarkStorageError: initialPlayerBookmarks.error,
+      bookmarkMessage: initialPlayerBookmarks.message,
     };
 
     const el = {
+      workspace: document.getElementById("workspace"),
+      bookmarkSidebar: document.getElementById("bookmarkSidebar"),
+      bookmarkSidebarToggle: document.getElementById("bookmarkSidebarToggle"),
+      bookmarkSidebarToggleLabel: document.getElementById("bookmarkSidebarToggleLabel"),
+      bookmarkSidebarContent: document.getElementById("bookmarkSidebarContent"),
+      bookmarkCount: document.getElementById("bookmarkCount"),
+      playerBookmarkForm: document.getElementById("playerBookmarkForm"),
+      bookmarkSteamId: document.getElementById("bookmarkSteamId"),
+      bookmarkDisplayName: document.getElementById("bookmarkDisplayName"),
+      bookmarkCategory: document.getElementById("bookmarkCategory"),
+      bookmarkCategoryGuide: document.getElementById("bookmarkCategoryGuide"),
+      bookmarkStatus: document.getElementById("bookmarkStatus"),
+      bookmarkList: document.getElementById("bookmarkList"),
       refreshBtn: document.getElementById("refreshBtn"),
       refreshBtnLabel: document.getElementById("refreshBtnLabel"),
       autoRefreshSelect: document.getElementById("autoRefreshSelect"),
@@ -1009,6 +1629,243 @@
       friendPairingExpiry: document.getElementById("friendPairingExpiry"),
       friendPairingCopyStatus: document.getElementById("friendPairingCopyStatus"),
     };
+
+    function configureBookmarkCategorySelect(
+      select,
+      currentCategory = "",
+      canRemove = false,
+      placeholder = currentCategory ? "Change category..." : "Choose category"
+    ) {
+      select.replaceChildren(
+        new Option(placeholder, "")
+      );
+      for (const category of PLAYER_BOOKMARK_CATEGORIES) {
+        select.add(new Option(category.label, category.id));
+      }
+      if (canRemove) select.add(new Option("Remove bookmark", "__remove__"));
+      select.value = currentCategory;
+    }
+
+    function renderBookmarkCategoryGuide() {
+      el.bookmarkCategoryGuide.replaceChildren();
+      for (const category of PLAYER_BOOKMARK_CATEGORIES) {
+        const item = document.createElement("li");
+        const label = document.createElement("strong");
+        label.textContent = `${category.label}: `;
+        item.append(label, document.createTextNode(category.description));
+        el.bookmarkCategoryGuide.appendChild(item);
+      }
+    }
+
+    function persistPlayerBookmarks(bookmarks) {
+      if (state.bookmarkStorageError) return false;
+      try {
+        localStorage.setItem(PLAYER_BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarks));
+      } catch {
+        state.bookmarkStorageError = "Browser storage is unavailable; bookmark changes were not saved.";
+        state.bookmarkMessage = "";
+        renderPlayerBookmarks();
+        return false;
+      }
+      state.playerBookmarks = bookmarks;
+      state.bookmarkMessage = "";
+      renderPlayerBookmarks();
+      return true;
+    }
+
+    function savePlayerBookmark(steamId, name, category) {
+      if (!/^\d{17}$/.test(steamId)) {
+        state.bookmarkMessage = "Enter a valid 17-digit SteamID64.";
+        renderPlayerBookmarks();
+        return false;
+      }
+      if (!PLAYER_BOOKMARK_CATEGORY_IDS.has(category)) {
+        state.bookmarkMessage = "Choose a player category.";
+        renderPlayerBookmarks();
+        return false;
+      }
+
+      const existing = state.playerBookmarks.find(
+        (bookmark) => bookmark.steam_id === steamId
+      );
+      const nextBookmark = {
+        steam_id: steamId,
+        name: (typeof name === "string" ? name.trim().slice(0, 80) : "")
+          || existing?.name
+          || "",
+        category,
+      };
+      const bookmarks = existing
+        ? state.playerBookmarks.map((bookmark) => (
+          bookmark.steam_id === steamId ? nextBookmark : bookmark
+        ))
+        : [...state.playerBookmarks, nextBookmark];
+      return persistPlayerBookmarks(bookmarks);
+    }
+
+    function removePlayerBookmark(steamId) {
+      const bookmarks = state.playerBookmarks.filter(
+        (bookmark) => bookmark.steam_id !== steamId
+      );
+      if (bookmarks.length === state.playerBookmarks.length) return false;
+      return persistPlayerBookmarks(bookmarks);
+    }
+
+    function makeBookmarkProfileLink(bookmark) {
+      const link = document.createElement("a");
+      link.className = "bookmark-entry-name steam-profile-link";
+      link.href = `https://steamcommunity.com/profiles/${bookmark.steam_id}`;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = bookmark.name || "Steam user";
+      link.title = `Open Steam profile ${bookmark.steam_id}`;
+      return link;
+    }
+
+    function renderPlayerBookmarks() {
+      const blocked = Boolean(state.bookmarkStorageError);
+      el.bookmarkCount.textContent = String(state.playerBookmarks.length);
+      el.bookmarkStatus.textContent = state.bookmarkStorageError || state.bookmarkMessage;
+      el.playerBookmarkForm.querySelectorAll("input, select, button").forEach((control) => {
+        control.disabled = blocked;
+      });
+      el.bookmarkList.replaceChildren();
+
+      if (state.playerBookmarks.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "bookmark-empty";
+        empty.textContent = blocked
+          ? "Resolve the browser storage issue before editing bookmarks."
+          : "No players bookmarked yet.";
+        el.bookmarkList.appendChild(empty);
+        return;
+      }
+
+      for (const category of PLAYER_BOOKMARK_CATEGORIES) {
+        const bookmarks = state.playerBookmarks
+          .filter((bookmark) => bookmark.category === category.id)
+          .sort((a, b) => (a.name || a.steam_id).localeCompare(b.name || b.steam_id));
+        if (bookmarks.length === 0) continue;
+
+        const group = document.createElement("section");
+        group.className = "bookmark-category-group";
+        const heading = document.createElement("div");
+        heading.className = "bookmark-category-heading";
+        const title = document.createElement("span");
+        title.textContent = category.label;
+        const count = makeBadge(String(bookmarks.length), "badge-muted");
+        heading.append(title, count);
+        group.appendChild(heading);
+
+        const description = document.createElement("p");
+        description.className = "bookmark-category-description";
+        description.textContent = category.description;
+        group.appendChild(description);
+
+        for (const bookmark of bookmarks) {
+          const entry = document.createElement("div");
+          entry.className = "bookmark-entry";
+          const identity = document.createElement("div");
+          identity.className = "bookmark-entry-identity";
+          const name = makeBookmarkProfileLink(bookmark);
+          identity.appendChild(name);
+          entry.appendChild(identity);
+
+          const id = document.createElement("span");
+          id.className = "bookmark-entry-id";
+          id.textContent = bookmark.steam_id;
+          entry.appendChild(id);
+
+          const actions = document.createElement("div");
+          actions.className = "bookmark-entry-actions";
+          const categorySelect = document.createElement("select");
+          categorySelect.className = "bookmark-category-select";
+          categorySelect.setAttribute(
+            "aria-label",
+            `Category for ${bookmark.name || bookmark.steam_id}`
+          );
+          categorySelect.disabled = blocked;
+          configureBookmarkCategorySelect(categorySelect, bookmark.category);
+          categorySelect.addEventListener("change", () => {
+            if (categorySelect.value) {
+              savePlayerBookmark(
+                bookmark.steam_id,
+                bookmark.name,
+                categorySelect.value
+              );
+            }
+          });
+          actions.appendChild(categorySelect);
+
+          const removeButton = document.createElement("button");
+          removeButton.type = "button";
+          removeButton.className = "btn-ghost";
+          removeButton.textContent = "Remove";
+          removeButton.disabled = blocked;
+          removeButton.setAttribute(
+            "aria-label",
+            `Remove ${bookmark.name || bookmark.steam_id} bookmark`
+          );
+          removeButton.addEventListener("click", () => {
+            removePlayerBookmark(bookmark.steam_id);
+          });
+          actions.appendChild(removeButton);
+          entry.appendChild(actions);
+          group.appendChild(entry);
+        }
+        el.bookmarkList.appendChild(group);
+      }
+    }
+
+    function createObservedPlayerCategorySelect(member) {
+      const steamId = typeof member.steam_id === "string" ? member.steam_id : "";
+      const existing = state.playerBookmarks.find(
+        (bookmark) => bookmark.steam_id === steamId
+      );
+      const select = document.createElement("select");
+      select.className = "bookmark-category-select";
+      select.setAttribute(
+        "aria-label",
+        `Bookmark category for ${member.name || steamId || "player"}`
+      );
+      select.disabled = Boolean(state.bookmarkStorageError);
+      configureBookmarkCategorySelect(
+        select,
+        existing?.category || "",
+        Boolean(existing),
+        existing ? "Change category..." : "Bookmark as..."
+      );
+      select.addEventListener("change", () => {
+        if (select.value === "__remove__") {
+          if (removePlayerBookmark(steamId)) {
+            configureBookmarkCategorySelect(select, "", false, "Bookmark as...");
+          } else {
+            configureBookmarkCategorySelect(
+              select,
+              existing?.category || "",
+              Boolean(existing),
+              existing ? "Change category..." : "Bookmark as..."
+            );
+          }
+          return;
+        }
+        if (select.value) {
+          const category = select.value;
+          const saved = savePlayerBookmark(
+            steamId,
+            existing?.name || member.name || "",
+            category
+          );
+          configureBookmarkCategorySelect(
+            select,
+            saved ? category : existing?.category || "",
+            saved || Boolean(existing),
+            saved || existing ? "Change category..." : "Bookmark as..."
+          );
+        }
+      });
+      return select;
+    }
 
     function setLoading(isLoading) {
       state.loading = isLoading;
@@ -1611,17 +2468,48 @@
         avatar.width = 64;
         avatar.height = 64;
         drawSteamAvatar(avatar, member);
+        const memberMain = document.createElement("div");
+        memberMain.className = "room-inspect-member-main";
         const profileLink = makeSteamProfileLink(member.steam_id);
         if (profileLink) {
           profileLink.classList.add("room-inspect-member-profile");
           profileLink.textContent = member.name || member.steam_id;
-          card.append(avatar, profileLink);
+          memberMain.appendChild(profileLink);
         } else {
           const name = document.createElement("div");
           name.className = "room-inspect-member-name";
           name.textContent = member.name || member.steam_id || "Unknown member";
-          card.append(avatar, name);
+          memberMain.appendChild(name);
         }
+        const highlightBadge = document.createElement("span");
+        highlightBadge.className = "badge";
+        highlightBadge.hidden = true;
+        memberMain.appendChild(highlightBadge);
+        const categorySelect = createObservedPlayerCategorySelect(member);
+        memberMain.appendChild(categorySelect);
+
+        const updateBookmarkHighlight = () => {
+          card.classList.remove(
+            "bookmark-highlight-guidance",
+            "bookmark-highlight-expert"
+          );
+          highlightBadge.hidden = true;
+          const bookmark = state.playerBookmarks.find(
+            (item) => item.steam_id === member.steam_id
+          );
+          const category = PLAYER_BOOKMARK_CATEGORIES.find(
+            (item) => item.id === bookmark?.category
+          );
+          const highlight = PLAYER_BOOKMARK_HIGHLIGHT_STYLES[category?.highlight];
+          if (!category || !highlight) return;
+          card.classList.add(highlight.cardClass);
+          highlightBadge.className = `badge ${highlight.badgeClass}`;
+          highlightBadge.textContent = category.label;
+          highlightBadge.hidden = false;
+        };
+        categorySelect.addEventListener("change", updateBookmarkHighlight);
+        updateBookmarkHighlight();
+        card.append(avatar, memberMain);
         members.appendChild(card);
       }
       el.roomInspectResult.appendChild(members);
@@ -1942,6 +2830,36 @@
         }
       }, 10000);
     }
+
+    configureBookmarkCategorySelect(el.bookmarkCategory);
+    renderBookmarkCategoryGuide();
+    renderPlayerBookmarks();
+    el.bookmarkSidebarToggle.addEventListener("click", () => {
+      const expanded = el.bookmarkSidebarToggle.getAttribute("aria-expanded") !== "true";
+      el.workspace.classList.toggle("bookmarks-collapsed", !expanded);
+      el.bookmarkSidebar.classList.toggle("is-collapsed", !expanded);
+      el.bookmarkSidebarContent.hidden = !expanded;
+      el.bookmarkSidebarToggleLabel.textContent = expanded ? "Collapse" : "Expand";
+      el.bookmarkSidebarToggle.setAttribute("aria-expanded", String(expanded));
+      el.bookmarkSidebarToggle.setAttribute(
+        "aria-label",
+        `${expanded ? "Collapse" : "Expand"} player bookmarks`
+      );
+    });
+
+    el.playerBookmarkForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const steamId = el.bookmarkSteamId.value.trim();
+      const category = el.bookmarkCategory.value;
+      const existing = state.playerBookmarks.some(
+        (bookmark) => bookmark.steam_id === steamId
+      );
+      if (savePlayerBookmark(steamId, el.bookmarkDisplayName.value, category)) {
+        el.playerBookmarkForm.reset();
+        state.bookmarkMessage = existing ? "Player bookmark updated." : "Player bookmarked.";
+        renderPlayerBookmarks();
+      }
+    });
 
     el.roomInspectForm.addEventListener("submit", async (event) => {
       event.preventDefault();

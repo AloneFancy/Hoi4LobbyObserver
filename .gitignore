@@ -10,3 +10,7 @@ Makefile
 tests/
 .env
 .vscode/
+
+# Personal/local-only guidance; keep shared skills under non-local names.
+.github/skills/local-*/
+local-guidance/

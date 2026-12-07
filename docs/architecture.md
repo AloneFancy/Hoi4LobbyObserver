@@ -22,7 +22,7 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 | `parser.py` | Converts Steam lobby source data into immutable `LobbyInfo` values and serializable JSON-ready dictionaries. |
 | `web_auth.py` — `HostedFriendService` | Optional OpenID verification, signed in-memory sessions, CSRF checks, expiring one-use pairing, and private companion snapshot relay/sanitization. |
 | `companion.py` | Runs beside the visitor's Steam client; reads that user's visible friend presence and periodically sends snapshots to the paired web session over HTTP(S). |
-| `static/index.html` | Browser UI and client-side filtering/rendering. It talks to the HTTP API and does not call Steamworks itself. |
+| `static/index.html` | Browser UI, client-side filtering/rendering, and per-browser player bookmarks. It talks to the HTTP API and does not call Steamworks itself. |
 | `steam_appid.txt`, `game_name.txt` | Runtime game configuration. `steam_client.py` reads these next to the selected application/config directory. |
 | `build_standalone.ps1`, `*.spec` | Build and packaging configuration for the Windows standalone applications. |
 
@@ -44,6 +44,18 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 Lobby queries are demand-driven, not a periodic background poller. A query
 timeout or Steamworks error is represented explicitly while retaining a
 previous lobby snapshot when one is available.
+
+### Player bookmarks
+
+Player bookmarks are browser-only user data. A user can enter a SteamID64
+manually or assign a category to a member returned by lobby inspection. The UI
+stores the SteamID64, optional display name, and category in that browser
+origin's `localStorage`; it does not add a server endpoint, database, or
+companion payload. Bookmarks are not shared across browsers or devices and can
+be cleared with that browser's site data. During inspection, bookmarked
+`Repeat Mistakes` players receive a gently pulsing red highlight and `Expert`
+players receive a green highlight. The UI does not infer a player's category or
+evaluate unbookmarked players.
 
 ### Optional hosted sign-in and friend presence
 
@@ -74,6 +86,10 @@ previous lobby snapshot when one is available.
   requires otherwise.
 - **Identity precision:** serialize Steam IDs and lobby IDs as strings wherever
   browser JavaScript consumes them.
+- **Bookmark storage:** keep player bookmarks in browser-local storage unless a
+  future requirement explicitly defines account ownership, synchronization,
+  and server-side retention. Treat category labels as a user's subjective
+  notes, not an objective player rating.
 - **Privacy boundary:** only data shared by Steam and allowlisted by the
   companion/server is relayed. Pairing binds that data to one verified Steam
   account and one web session. Do not imply that OpenID grants access to private
