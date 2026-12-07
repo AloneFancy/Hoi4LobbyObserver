@@ -1,0 +1,125 @@
+# Architecture: HOI4 Lobby Monitor
+
+## Purpose and current shape
+
+This is a Windows-first, single-process Python application that queries
+Steamworks matchmaking through the locally installed Steam client and serves a
+static browser UI over HTTP. It also has an optional hosted Steam OpenID and
+local companion flow for visitor-owned friend presence.
+
+The application is intentionally small and dependency-free at runtime. It is
+not currently a horizontally scaled web service: lobby snapshots, profile cache,
+sign-in sessions, pairing codes, and companion snapshots live in process memory.
+
+## Components and responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| `main.py` | CLI entry point; reads arguments, creates services, starts HTTP serving, and closes resources. |
+| `web_server.py` — `LobbyService` | Owns one `SteamClient`, serializes Steam operations through a dedicated worker queue, shares cached lobby snapshots, and retains short-lived profile results. |
+| `web_server.py` — HTTP server/handler | Serves the API and static UI, validates HTTP inputs, applies local-request restrictions to the local friend endpoint, and delegates operations to services. |
+| `steam_client.py` — `SteamClient` | Windows `ctypes` boundary for `steam_api64.dll`: initialization/shutdown, callback pumping, lobby and friend queries, profile data, joins, and inspection. |
+| `parser.py` | Converts Steam lobby source data into immutable `LobbyInfo` values and serializable JSON-ready dictionaries. |
+| `web_auth.py` — `HostedFriendService` | Optional OpenID verification, signed in-memory sessions, CSRF checks, expiring one-use pairing, and private companion snapshot relay/sanitization. |
+| `companion.py` | Runs beside the visitor's Steam client; reads that user's visible friend presence and periodically sends snapshots to the paired web session over HTTP(S). |
+| `static/index.html` | Browser UI and client-side filtering/rendering. It talks to the HTTP API and does not call Steamworks itself. |
+| `steam_appid.txt`, `game_name.txt` | Runtime game configuration. `steam_client.py` reads these next to the selected application/config directory. |
+| `build_standalone.ps1`, `*.spec` | Build and packaging configuration for the Windows standalone applications. |
+
+## Main runtime flows
+
+### Local lobby monitoring
+
+1. `main.py` creates `LobbyService` and starts it.
+2. The service worker constructs and initializes `SteamClient`; startup errors
+   are propagated so the application exits with a clear failure.
+3. HTTP requests for a snapshot enqueue work on that one worker. The worker
+   pumps Steam callbacks and queries Steamworks, then the service returns a
+   cached result to HTTP handlers.
+4. The handler serializes the result as JSON. Lobby and Steam IDs are strings
+   in browser-facing payloads to avoid JavaScript 64-bit integer precision loss.
+5. `static/index.html` renders the data and requests refreshes/actions through
+   the API.
+
+Lobby queries are demand-driven, not a periodic background poller. A query
+timeout or Steamworks error is represented explicitly while retaining a
+previous lobby snapshot when one is available.
+
+### Optional hosted sign-in and friend presence
+
+1. When both `PUBLIC_BASE_URL` and `SESSION_SECRET` are configured,
+   `HostedFriendService` enables Steam OpenID sign-in. With neither configured,
+   local-only behavior remains available.
+2. OpenID validates the visitor's Steam identity; it is not a Steam Web API or
+   matchmaking authorization token.
+3. The signed-in browser requests a short-lived pairing code. The companion
+   running on that visitor's PC verifies its Steam account through the local
+   Steam client and claims the code. The server requires the Steam ID to match
+   the signed-in session.
+4. The companion periodically sends a sanitized, allowlisted snapshot using its
+   pairing access token. The matching web session alone can read it.
+5. Session, pairing, token, and snapshot state is in memory and expires or is
+   lost when the service restarts. No friend snapshot persistence is provided.
+
+## Important boundaries and invariants
+
+- **Steamworks thread ownership:** all Steam operations for the web app go
+  through the `LobbyService` queue and its one worker thread. Keep callbacks,
+  client initialization, operations, and shutdown within that ownership
+  boundary; do not add direct Steam calls to request threads.
+- **Parsing boundary:** `parser.py` owns conversion of lobby data to
+  `LobbyInfo`; keep Steam ABI details out of the parser and HTTP layer.
+- **HTTP boundary:** validate external inputs before invoking service methods.
+  Preserve existing status codes and JSON shapes unless a change explicitly
+  requires otherwise.
+- **Identity precision:** serialize Steam IDs and lobby IDs as strings wherever
+  browser JavaScript consumes them.
+- **Privacy boundary:** only data shared by Steam and allowlisted by the
+  companion/server is relayed. Pairing binds that data to one verified Steam
+  account and one web session. Do not imply that OpenID grants access to private
+  data.
+- **Credential boundary:** the app must not collect Steam passwords or Steam
+  Guard codes. Never expose a server-side secret to the browser or commit it.
+- **Deployment boundary:** the standard-library HTTP server is suitable for the
+  current local application and development. Hosted use requires HTTPS behind
+  a correctly configured reverse proxy; do not expose the development server
+  directly as a production service. Hosted mode does not change the local
+  Steamworks requirement for the lobby collector.
+- **Third-party runtime:** `steam_api64.dll` is proprietary Valve software;
+  do not add it to source control or redistribute it without permission.
+
+## Testing and packaging
+
+Tests use the standard-library `unittest` framework and exercise HTTP endpoints,
+auth/session rules, and static assets without requiring a live Steam client.
+Run them with:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The project targets Python 3.11+ and has no runtime package dependencies.
+Standalone Windows packaging is configured by `build_standalone.ps1` and the
+PyInstaller spec files. Packaging must continue to exclude the proprietary
+Steamworks DLL; users supply the official DLL locally.
+
+## Change-impact checklist
+
+Before changing a flow, identify its owner and downstream consumers:
+
+1. For lobby parsing/schema changes, inspect `parser.py`, `steam_client.py`,
+   `web_server.py`, `static/index.html`, and the related tests.
+2. For HTTP changes, preserve route behavior and validate request size, types,
+   identity/origin requirements, response status, and JSON shape.
+3. For auth or companion changes, maintain OpenID assertion verification,
+   session/CSRF/origin checks, account-bound one-use pairing, expiry, snapshot
+   sanitization, and private reads.
+4. For Steamworks changes, verify ABI signatures and callback behavior, keep
+   calls serialized on the worker, and test logic with fakes where possible.
+5. For configuration or packaging changes, check source and frozen-app lookup
+   behavior, both executables, setup docs, and the DLL redistribution boundary.
+
+Keep the current architecture until a concrete requirement justifies a
+migration. In particular, do not introduce a database, cache service, async web
+framework, or polling daemon as incidental cleanup; each changes deployment,
+failure, or lifecycle behavior and needs an explicit design decision.
