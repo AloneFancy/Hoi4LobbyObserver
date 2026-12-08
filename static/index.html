@@ -654,6 +654,57 @@
       background: var(--surface-elevated);
     }
 
+    .room-inspect-member.is-host {
+      grid-column: 1 / -1;
+      border: 2px solid #e3b341;
+      background: linear-gradient(110deg, rgba(227, 179, 65, 0.22), var(--surface-elevated));
+      box-shadow: inset 5px 0 #e3b341, 0 0 14px rgba(227, 179, 65, 0.16);
+    }
+
+    .room-inspect-host-badge {
+      display: inline-flex;
+      width: fit-content;
+      align-items: center;
+      color: #1b1608;
+      background: #e3b341;
+      border-radius: 999px;
+      padding: 2px 7px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .room-inspect-host-info {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .room-inspect-host-stat {
+      display: grid;
+      gap: 1px;
+      min-width: 0;
+      padding: 5px 7px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.12);
+    }
+
+    .room-inspect-host-stat span {
+      color: var(--text-muted);
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .room-inspect-host-stat strong {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-size: 0.78rem;
+    }
+
     .room-inspect-member.bookmark-highlight-guidance {
       border-color: var(--err);
       background-color: rgba(248, 81, 73, 0.25);
@@ -2461,15 +2512,28 @@
 
       const members = document.createElement("div");
       members.className = "room-inspect-members";
-      for (const member of data.members || []) {
+      const inspectedMembers = [...(data.members || [])].sort((left, right) => {
+        if (left.steam_id === data.host_steam_id) return -1;
+        if (right.steam_id === data.host_steam_id) return 1;
+        return 0;
+      });
+      for (const member of inspectedMembers) {
         const card = document.createElement("div");
         card.className = "room-inspect-member";
+        const isHost = member.steam_id === data.host_steam_id || member.is_host === true;
+        if (isHost) card.classList.add("is-host");
         const avatar = document.createElement("canvas");
         avatar.width = 64;
         avatar.height = 64;
         drawSteamAvatar(avatar, member);
         const memberMain = document.createElement("div");
         memberMain.className = "room-inspect-member-main";
+        if (isHost) {
+          const hostBadge = document.createElement("span");
+          hostBadge.className = "room-inspect-host-badge";
+          hostBadge.textContent = "Host";
+          memberMain.appendChild(hostBadge);
+        }
         const profileLink = makeSteamProfileLink(member.steam_id);
         if (profileLink) {
           profileLink.classList.add("room-inspect-member-profile");
@@ -2480,6 +2544,33 @@
           name.className = "room-inspect-member-name";
           name.textContent = member.name || member.steam_id || "Unknown member";
           memberMain.appendChild(name);
+        }
+        if (isHost) {
+          const network = data.host_network || {};
+          const addressUnavailable = network.address_status === "steam_identity_only"
+            ? "Address not exposed (Steam identity only)"
+            : "No server address advertised";
+          const hostInfo = document.createElement("div");
+          hostInfo.className = "room-inspect-host-info";
+          const hostStats = [
+            ["Steam ID", member.steam_id || "Unavailable"],
+            ["IP address", network.ip_address || member.ip_address || addressUnavailable],
+            ["Port", network.port ?? member.port ?? addressUnavailable],
+            ["Ping", network.ping_ms != null ? `${network.ping_ms} ms` : "Not published by lobby"],
+            ["Packet loss", network.loss_percent != null ? `${network.loss_percent}%` : "Not published by lobby"],
+            ["Server", network.server_steam_id || member.server_steam_id || "No Steam server identity"],
+          ];
+          for (const [label, value] of hostStats) {
+            const stat = document.createElement("div");
+            stat.className = "room-inspect-host-stat";
+            const statLabel = document.createElement("span");
+            statLabel.textContent = label;
+            const statValue = document.createElement("strong");
+            statValue.textContent = String(value);
+            stat.append(statLabel, statValue);
+            hostInfo.appendChild(stat);
+          }
+          memberMain.appendChild(hostInfo);
         }
         const highlightBadge = document.createElement("span");
         highlightBadge.className = "badge";

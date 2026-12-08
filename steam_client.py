@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import base64
+import ipaddress
 import os
+import struct
 import sys
 import time
 from pathlib import Path
@@ -57,6 +59,30 @@ class SteamworksError(RuntimeError):
 
 class SteamRequestTimeout(SteamworksError):
     """Raised when Steam does not resolve an asynchronous request in time."""
+
+
+def _parse_game_server_ip(value: str) -> str:
+    value = value.strip()
+    if not value:
+        return ""
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ipaddress.AddressValueError:
+        if len(value) > 10 or not value.isascii() or not value.isdecimal():
+            return ""
+        integer = int(value)
+        if not 0 < integer <= 0xFFFFFFFF:
+            return ""
+        return _format_game_server_ip(integer)
+    return "" if address.is_unspecified else str(address)
+
+
+def _format_game_server_ip(value: int) -> str:
+    """Format Steam's host-order IPv4 integer as dotted decimal."""
+    if not 0 < value <= 0xFFFFFFFF:
+        return ""
+    address = ipaddress.IPv4Address(struct.pack("!I", value))
+    return "" if address.is_unspecified else str(address)
 
 
 class _LobbyMatchListResult(ctypes.Structure):
@@ -357,6 +383,16 @@ class SteamClient:
             function = getattr(api, name)
             function.argtypes = argument_types
             function.restype = return_type
+
+        if hasattr(api, "SteamAPI_ISteamMatchmaking_GetLobbyGameServer"):
+            api.SteamAPI_ISteamMatchmaking_GetLobbyGameServer.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_uint64,
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.POINTER(ctypes.c_uint16),
+                ctypes.POINTER(ctypes.c_uint64),
+            ]
+            api.SteamAPI_ISteamMatchmaking_GetLobbyGameServer.restype = ctypes.c_bool
 
         api.SteamAPI_ISteamUtils_IsAPICallCompleted.argtypes = [
             ctypes.c_void_p,
@@ -745,6 +781,7 @@ class SteamClient:
         try:
             member_count = self.get_lobby_member_count(lobby_id)
             members: list[dict[str, object]] = []
+            host_steam_id = int(self.get_lobby_owner(lobby_id))
             for index in range(member_count):
                 member_id = int(
                     self._api.SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(
@@ -756,6 +793,7 @@ class SteamClient:
                 members.append(
                     {
                         "steam_id": str(member_id),
+                        "is_host": member_id == host_steam_id,
                         **self.get_profile_info(member_id),
                     }
                 )
@@ -772,20 +810,165 @@ class SteamClient:
                     for index in range(data_count)
                 )
             }
+            server_info = self.get_lobby_game_server(lobby_id)
+            host_network = self._read_host_network(metadata, server_info)
+
+            host = next(
+                (member for member in members if member["is_host"]),
+                None,
+            )
+            if host is not None:
+                host.update(host_network)
+
             return {
                 "status": "ok",
                 "lobby_id": str(lobby_id),
                 "message": "Lobby inspected; you have left the lobby.",
-                "host_steam_id": str(self.get_lobby_owner(lobby_id)),
+                "host_steam_id": str(host_steam_id),
                 "current_players": member_count,
                 "max_players": self.get_lobby_member_limit(lobby_id),
                 "metadata": metadata,
                 "members": members,
+                "host": host,
+                "host_network": host_network,
             }
         finally:
             self._api.SteamAPI_ISteamMatchmaking_LeaveLobby(
                 self._matchmaking, lobby_id
             )
+
+    def get_lobby_game_server(self, lobby_id: int) -> dict[str, object]:
+        function = getattr(
+            self._api,
+            "SteamAPI_ISteamMatchmaking_GetLobbyGameServer",
+            None,
+        )
+        if function is None:
+            return {"ip_address": "", "port": None, "server_steam_id": ""}
+
+        ip_value = ctypes.c_uint32()
+        port_value = ctypes.c_uint16()
+        server_steam_id = ctypes.c_uint64()
+        found = bool(
+            function(
+                self._matchmaking,
+                lobby_id,
+                ctypes.byref(ip_value),
+                ctypes.byref(port_value),
+                ctypes.byref(server_steam_id),
+            )
+        )
+        if not found:
+            return {"ip_address": "", "port": None, "server_steam_id": ""}
+
+        ip_address = ""
+        if ip_value.value:
+            ip_address = _format_game_server_ip(ip_value.value)
+        port = int(port_value.value) if port_value.value else None
+        steam_id = int(server_steam_id.value)
+        return {
+            "ip_address": ip_address,
+            "port": port,
+            "server_steam_id": str(steam_id) if steam_id else "",
+        }
+
+    @staticmethod
+    def _read_host_network(
+        metadata: dict[str, str],
+        server_info: dict[str, object],
+    ) -> dict[str, object]:
+        normalized_metadata = {
+            "".join(character for character in key.lower() if character.isalnum()): value
+            for key, value in metadata.items()
+        }
+        ping_ms = SteamClient._read_numeric_metadata(
+            normalized_metadata,
+            ("ping", "pingms", "latency", "hostping", "latencyms"),
+        )
+        loss_percent = SteamClient._read_numeric_metadata(
+            normalized_metadata,
+            ("loss", "packetloss", "packetlosspercent", "losspercent"),
+        )
+        ip_address = next(
+            (
+                address
+                for key in (
+                    "ip",
+                    "ipaddress",
+                    "serverip",
+                    "hostip",
+                    "address",
+                    "gameserverip",
+                )
+                if (address := _parse_game_server_ip(normalized_metadata.get(key, "")))
+            ),
+            server_info["ip_address"],
+        )
+        metadata_port = SteamClient._read_numeric_metadata(
+            normalized_metadata,
+            ("port", "serverport", "hostport", "gameserverport"),
+            allow_float=False,
+        )
+        if metadata_port is not None and 1 <= metadata_port <= 65535:
+            port = int(metadata_port)
+        else:
+            port = server_info["port"]
+        metadata_server_steam_id = normalized_metadata.get(
+            "gameserversteamid", ""
+        ).strip()
+        if (
+            len(metadata_server_steam_id) > 20
+            or not metadata_server_steam_id.isascii()
+            or not metadata_server_steam_id.isdecimal()
+            or not 0 < int(metadata_server_steam_id) <= 0xFFFFFFFFFFFFFFFF
+        ):
+            metadata_server_steam_id = ""
+        server_steam_id = (
+            metadata_server_steam_id or server_info["server_steam_id"]
+        )
+        address_status = (
+            "advertised"
+            if ip_address or port is not None
+            else "steam_identity_only"
+            if server_steam_id
+            else "not_advertised"
+        )
+        return {
+            "ip_address": ip_address,
+            "port": port,
+            "ping_ms": ping_ms,
+            "loss_percent": loss_percent,
+            "server_steam_id": server_steam_id,
+            "address_status": address_status,
+            "ping_status": "published" if ping_ms is not None else "not_published",
+            "loss_status": (
+                "published" if loss_percent is not None else "not_published"
+            ),
+        }
+
+    @staticmethod
+    def _read_numeric_metadata(
+        metadata: dict[str, str],
+        keys: tuple[str, ...],
+        *,
+        allow_float: bool = True,
+    ) -> float | int | None:
+        for key in keys:
+            raw = metadata.get(key, "").strip()
+            if not raw or len(raw) > 32:
+                continue
+            if not allow_float:
+                if not raw.isascii() or not raw.isdecimal():
+                    continue
+                return int(raw)
+            try:
+                value = float(raw)
+            except ValueError:
+                continue
+            if value < 0:
+                continue
+            return int(value) if value.is_integer() else value
+        return None
 
     def get_lobby_member_count(self, lobby_id: int) -> int:
         return int(self._get_lobby_member_count(self._matchmaking, lobby_id))

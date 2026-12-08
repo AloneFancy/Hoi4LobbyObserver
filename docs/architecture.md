@@ -45,6 +45,16 @@ Lobby queries are demand-driven, not a periodic background poller. A query
 timeout or Steamworks error is represented explicitly while retaining a
 previous lobby snapshot when one is available.
 
+Lobby inspection temporarily joins through `SteamClient`, returns the owner and
+member profiles, and then leaves. Host network details are optional: the client
+reads advertised lobby game-server IP/port and server Steam ID through
+matchmaking when available, plus compatible ping/loss values from lobby
+metadata. Steam matchmaking does not guarantee live ping or packet-loss
+measurements, so the browser reports that they were not published rather than
+inventing values. When Steam supplies only a server identity and no address, the
+browser distinguishes that from a parser failure and reports that no direct
+address was advertised.
+
 ### Player bookmarks
 
 Player bookmarks are browser-only user data. A user can enter a SteamID64

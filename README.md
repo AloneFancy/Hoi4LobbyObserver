@@ -164,8 +164,14 @@ Press **Ctrl+C** in the terminal to stop the server.
   in-game player list, and the host or game may remove you.
 - To inspect a room that is not listed, enter its lobby ID under **Inspect a
   lobby by room ID**. This performs a real temporary join, reads the lobby
-  metadata and member profiles, then leaves. It does not bypass Steam's access
-  rules, and other members may briefly see your account join.
+  metadata and member profiles, then leaves. The host is listed first in a
+  distinct highlighted card with its Steam ID and, when Steam or lobby metadata
+  provides it, server IP, port, ping, packet-loss percentage, and server Steam ID.
+  Ping and packet-loss values are shown only when the lobby publishes compatible
+  metadata; otherwise the UI says they were not published. If Steam provides
+  only a server identity, the UI explains that no direct address was advertised.
+  Steam matchmaking does not guarantee these measurements. Inspection does not
+  bypass Steam's access rules, and other members may briefly see your account join.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
 ## Hosted Steam sign-in with a local companion
