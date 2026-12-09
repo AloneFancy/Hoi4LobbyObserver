@@ -181,3 +181,5 @@ Keep the current architecture until a concrete requirement justifies a
 migration. In particular, do not introduce a database, cache service, async web
 framework, or polling daemon as incidental cleanup; each changes deployment,
 failure, or lifecycle behavior and needs an explicit design decision.
+
+[← Back to README](../README.md) 
