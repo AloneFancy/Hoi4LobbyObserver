@@ -38,6 +38,47 @@ for the full setup and configuration steps.
 See [Using the monitor](docs/using-the-monitor.md) for the UI, join behavior,
 inspection details, and privacy notes.
 
+## First glance
+<p align="center">
+  <em>A quick look at lobby inspection, player bookmarks, and multi-game support.</em>
+</p>
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="50%">
+      <a href="img/ReconPrivatePwd.png">
+        <img src="img/ReconPrivatePwd.png" alt="Lobby monitor showing a room found by lobby ID alongside the in-game lobby list." width="100%">
+      </a>
+      <br><br>
+      <strong>Inspect rooms by lobby ID</strong>
+      <br>
+      <sub>Review published metadata and members, even when a room is missing from the in-game browser. Steam access rules still apply.</sub>
+    </td>
+    </tr>
+  <tr>
+    <td align="center" valign="top" width="50%">
+      <a href="img/Bookmarks.png">
+        <img src="img/Bookmarks.png" alt="Player bookmarks with personal categories shown beside lobby inspection results." width="100%">
+      </a>
+      <br><br>
+      <strong>Keep personal player notes</strong>
+      <br>
+      <sub>Bookmark certain players in your browser and see them while inspecting lobby members.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="img/switchToEU4.png">
+        <img src="img/switchToEU4.png" alt="Game selector set to Europa Universalis IV in the lobby monitor." width="780">
+      </a>
+      <br><br>
+      <strong>Use one monitor with supported games</strong>
+      <br>
+      <sub>Switch the selected game from the UI and the monitor restarts with the new Steam AppID.</sub>
+    </td>
+  </tr>
+</table>
+
 ## Documentation
 
 | Guide | What it covers |
@@ -66,3 +107,43 @@ runtime files are proprietary to Valve and are not included in releases; obtain
 them from the official Steamworks SDK and follow its license terms. This is an
 unofficial community tool, not affiliated with or endorsed by Paradox
 Interactive or Valve.
+
+### Steam actions and lobby data
+
+- **Joining and inspection are visible actions.** Fake Join requests a real
+  Steamworks lobby join. Inspecting a lobby temporarily joins it to read its
+  metadata and members, then leaves. Other lobby members may briefly see your
+  Steam account. A successful Steam join does not guarantee that you will enter
+  the game's in-game session; Steam and game access rules still apply.
+- **Lobby details are not authoritative.** Names, versions, access flags,
+  player counts, and other metadata come from Steamworks or the game. They may
+  be missing, stale, incorrect, or supplied by a lobby host. Server addresses
+  and ping or packet-loss values appear only when available and are not
+  guaranteed to be current or accurate. Do not use them as security or safety
+  guarantees.
+- **Game compatibility varies.** Switching games changes the Steam AppID,
+  restarts the monitor, attempts to close supported running games, and asks
+  Steam to launch the selected installed game. Save game progress first. Steam,
+  the selected game, or its compatibility with this monitor may prevent a
+  switch or launch from succeeding.
+
+### Privacy and optional features
+
+- The monitor uses the Steam client already signed in on the computer. It does
+  not collect Steam passwords or Steam Guard codes. Hosted sign-in uses Steam
+  OpenID; it does not grant access to private Steam data by itself.
+- The optional companion sends Steam-visible friend presence and allowlisted
+  lobby details to the configured hosted service while it is paired and
+  running. The app keeps sessions and snapshots in memory until they expire or
+  the service restarts, but hosting providers and reverse proxies may retain
+  their own connection logs.
+- Player bookmarks and categories are personal notes stored in that browser's
+  local storage. They are not sent to the server, synchronized, or objective
+  assessments of players.
+- The separate, host-opt-in relay estimate shares an approximate Steam network
+  location with the host's Steam friends. It does not share an IP address, but
+  it is not the game's live connection ping and does not measure packet loss.
+
+The software is provided "as is"; see the [MIT License](LICENSE) for its
+warranty and liability terms. Use Steam actions and game switching only when
+you understand their effects.
