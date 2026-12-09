@@ -39,7 +39,7 @@ python -c "import sys; print(sys.maxsize > 2**32)"
 
 ### 3. Obtain and verify `steam_api64.dll`
 
-Download the Steamworks SDK from the official Steamworks partner site (access
+Download the [Steamworks SDK](https://partner.steamgames.com/doc/sdk/api) from the official Steamworks partner site (access
 may require a Steamworks partner account). In the extracted SDK, locate the
 64-bit redistributable:
 
