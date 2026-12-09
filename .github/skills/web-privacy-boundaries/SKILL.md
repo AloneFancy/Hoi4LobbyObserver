@@ -7,12 +7,6 @@ description: Use when changing Steam OpenID, HTTP authentication, CSRF/origin ch
 
 ## Threat and data boundaries
 
-- Steam OpenID establishes an identity; it does not provide authorization to
-  private friend data or a Steam Web API token.
-- Friend presence originates on the signed-in user's machine and is relayed by
-  the paired companion. Keep it allowlisted, bound to the matching Steam ID and
-  web session, private to that session, and in memory unless persistence is
-  explicitly designed.
 - Pairing codes are short-lived and one-use; show them only to the requesting
   signed-in browser as required by the pairing flow. Companion access tokens are
   separate from browser sessions and must never be exposed to the browser.

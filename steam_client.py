@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import base64
+import ipaddress
 import os
+import struct
 import sys
 import time
 from pathlib import Path
@@ -16,6 +18,13 @@ from parser import LobbyInfo, parse_lobby
 
 WORLDWIDE_DISTANCE_FILTER: Final[int] = 3
 FRIEND_FLAG_IMMEDIATE: Final[int] = 0x04
+PING_LOCATION_SIZE: Final[int] = 512
+PING_LOCATION_STRING_SIZE: Final[int] = 1024
+PING_LOCATION_CHUNK_SIZE: Final[int] = 240
+PING_LOCATION_MAX_AGE_SECONDS: Final[int] = 180
+PING_LOCATION_MAX_PARTS: Final[int] = 5
+LOCAL_PING_LOCATION_WAIT_SECONDS: Final[float] = 3.0
+RELAY_PRESENCE_PREFIX: Final[str] = "hlm_netdiag_"
 LOBBY_MATCH_LIST_CALLBACK_ID: Final[int] = 510
 LOBBY_ENTER_CALLBACK_ID: Final[int] = 504
 LOBBY_DATA_KEY_BUFFER_SIZE: Final[int] = 256
@@ -59,6 +68,30 @@ class SteamRequestTimeout(SteamworksError):
     """Raised when Steam does not resolve an asynchronous request in time."""
 
 
+def _parse_game_server_ip(value: str) -> str:
+    value = value.strip()
+    if not value:
+        return ""
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ipaddress.AddressValueError:
+        if len(value) > 10 or not value.isascii() or not value.isdecimal():
+            return ""
+        integer = int(value)
+        if not 0 < integer <= 0xFFFFFFFF:
+            return ""
+        return _format_game_server_ip(integer)
+    return "" if address.is_unspecified else str(address)
+
+
+def _format_game_server_ip(value: int) -> str:
+    """Format Steam's host-order IPv4 integer as dotted decimal."""
+    if not 0 < value <= 0xFFFFFFFF:
+        return ""
+    address = ipaddress.IPv4Address(struct.pack("!I", value))
+    return "" if address.is_unspecified else str(address)
+
+
 class _LobbyMatchListResult(ctypes.Structure):
     _fields_ = [("lobbies_matching", ctypes.c_uint32)]
 
@@ -84,6 +117,10 @@ class _FriendGameInfo(ctypes.Structure):
 
 class SteamClient:
     """Owns the Steam API lifetime and provides lobby list queries."""
+
+    @staticmethod
+    def _clear_inherited_steam_app_id() -> None:
+        os.environ.pop("SteamAppId", None)
 
     def __init__(self, timeout_seconds: float = 30.0) -> None:
         if sys.platform != "win32":
@@ -123,6 +160,9 @@ class SteamClient:
                 f"found {app_id_text!r}."
             )
         self.app_id = app_id
+        # A relaunch must use this config, not a stale SteamAppId inherited from
+        # the previous Steam game or monitor process.
+        self._clear_inherited_steam_app_id()
         game_name_path = appid_path.with_name("game_name.txt")
         try:
             game_name = game_name_path.read_text(encoding="utf-8-sig").strip()
@@ -208,6 +248,11 @@ class SteamClient:
         )
         self._get_utils.argtypes = []
         self._get_utils.restype = ctypes.c_void_p
+        self._get_utils_app_id = self._resolve_first_export(
+            "SteamAPI_ISteamUtils_GetAppID"
+        )
+        self._get_utils_app_id.argtypes = [ctypes.c_void_p]
+        self._get_utils_app_id.restype = ctypes.c_uint32
 
         self._get_friends = self._resolve_first_export(
             "SteamAPI_SteamFriends_v018",
@@ -217,6 +262,13 @@ class SteamClient:
         )
         self._get_friends.argtypes = []
         self._get_friends.restype = ctypes.c_void_p
+
+        self._get_networking_utils = getattr(
+            api, "SteamAPI_SteamNetworkingUtils_v004", None
+        )
+        if self._get_networking_utils is not None:
+            self._get_networking_utils.argtypes = []
+            self._get_networking_utils.restype = ctypes.c_void_p
 
         self._get_user = self._resolve_first_export(
             "SteamAPI_SteamUser_v023",
@@ -272,11 +324,70 @@ class SteamClient:
             ctypes.c_char_p,
         ]
         api.SteamAPI_ISteamFriends_GetFriendRichPresence.restype = ctypes.c_char_p
+        self._set_rich_presence = getattr(
+            api, "SteamAPI_ISteamFriends_SetRichPresence", None
+        )
+        if self._set_rich_presence is not None:
+            self._set_rich_presence.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+            ]
+            self._set_rich_presence.restype = ctypes.c_bool
         api.SteamAPI_ISteamFriends_GetMediumFriendAvatar.argtypes = [
             ctypes.c_void_p,
             ctypes.c_uint64,
         ]
         api.SteamAPI_ISteamFriends_GetMediumFriendAvatar.restype = ctypes.c_int
+
+        self._get_local_ping_location = getattr(
+            api, "SteamAPI_ISteamNetworkingUtils_GetLocalPingLocation", None
+        )
+        self._convert_ping_location_to_string = getattr(
+            api, "SteamAPI_ISteamNetworkingUtils_ConvertPingLocationToString", None
+        )
+        self._parse_ping_location_string = getattr(
+            api, "SteamAPI_ISteamNetworkingUtils_ParsePingLocationString", None
+        )
+        self._estimate_ping_time_between_locations = getattr(
+            api,
+            "SteamAPI_ISteamNetworkingUtils_EstimatePingTimeBetweenTwoLocations",
+            None,
+        )
+        self._init_relay_network_access = getattr(
+            api, "SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess", None
+        )
+        if self._get_local_ping_location is not None:
+            self._get_local_ping_location.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+            ]
+            self._get_local_ping_location.restype = ctypes.c_float
+        if self._convert_ping_location_to_string is not None:
+            self._convert_ping_location_to_string.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.c_int,
+            ]
+            self._convert_ping_location_to_string.restype = None
+        if self._parse_ping_location_string is not None:
+            self._parse_ping_location_string.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.c_void_p,
+            ]
+            self._parse_ping_location_string.restype = ctypes.c_bool
+        if self._estimate_ping_time_between_locations is not None:
+            self._estimate_ping_time_between_locations.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+            ]
+            self._estimate_ping_time_between_locations.restype = ctypes.c_int
+        if self._init_relay_network_access is not None:
+            self._init_relay_network_access.argtypes = [ctypes.c_void_p]
+            self._init_relay_network_access.restype = None
         api.SteamAPI_ISteamUtils_GetImageSize.argtypes = [
             ctypes.c_void_p,
             ctypes.c_int,
@@ -358,6 +469,16 @@ class SteamClient:
             function.argtypes = argument_types
             function.restype = return_type
 
+        if hasattr(api, "SteamAPI_ISteamMatchmaking_GetLobbyGameServer"):
+            api.SteamAPI_ISteamMatchmaking_GetLobbyGameServer.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_uint64,
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.POINTER(ctypes.c_uint16),
+                ctypes.POINTER(ctypes.c_uint64),
+            ]
+            api.SteamAPI_ISteamMatchmaking_GetLobbyGameServer.restype = ctypes.c_bool
+
         api.SteamAPI_ISteamUtils_IsAPICallCompleted.argtypes = [
             ctypes.c_void_p,
             ctypes.c_uint64,
@@ -398,11 +519,33 @@ class SteamClient:
         self._utils = self._get_utils()
         self._friends = self._get_friends()
         self._user = self._get_user()
+        self._networking_utils = (
+            self._get_networking_utils()
+            if self._get_networking_utils is not None
+            else None
+        )
         if not self._matchmaking or not self._utils or not self._friends or not self._user:
             self.close()
             raise SteamworksError(
                 "Steamworks matchmaking, friends, user, or utilities interface is unavailable."
             )
+        runtime_app_id = self._get_utils_app_id(self._utils)
+        if runtime_app_id != self.app_id:
+            self.close()
+            raise SteamworksError(
+                f"Steamworks initialized for AppID {runtime_app_id}, but "
+                f"{self.game_name} (AppID {self.app_id}) is selected. "
+                f"Close any running game for AppID {runtime_app_id} and retry."
+            )
+        self._relay_diagnostics_available = bool(
+            self._networking_utils
+            and self._set_rich_presence
+            and self._get_local_ping_location
+            and self._convert_ping_location_to_string
+            and self._parse_ping_location_string
+            and self._estimate_ping_time_between_locations
+            and self._init_relay_network_access
+        )
 
     def close(self) -> None:
         if self._initialized:
@@ -702,6 +845,213 @@ class SteamClient:
                     presence[key] = value[:256]
         return presence
 
+    def _ensure_relay_diagnostics(self) -> None:
+        if not self._initialized:
+            raise SteamworksError("Steamworks has not been initialized.")
+        if not getattr(self, "_relay_diagnostics_available", False):
+            raise SteamworksError(
+                "This Steamworks SDK does not expose the relay diagnostic APIs."
+            )
+        self._ensure_connected()
+
+    def get_local_ping_location_string(self) -> str:
+        self._ensure_relay_diagnostics()
+        self._api.SteamAPI_RunCallbacks()
+        self._init_relay_network_access(self._networking_utils)
+
+        location = ctypes.create_string_buffer(PING_LOCATION_SIZE)
+        age_seconds = float(
+            self._get_local_ping_location(
+                self._networking_utils, ctypes.byref(location)
+            )
+        )
+        if age_seconds < 0:
+            return ""
+
+        serialized = ctypes.create_string_buffer(PING_LOCATION_STRING_SIZE)
+        self._convert_ping_location_to_string(
+            self._networking_utils,
+            ctypes.byref(location),
+            serialized,
+            len(serialized),
+        )
+        if not serialized.value:
+            raise SteamworksError("Steam could not serialize its relay ping location.")
+        try:
+            marker = serialized.value.decode("ascii")
+        except UnicodeDecodeError as error:
+            raise SteamworksError(
+                "Steam returned a non-ASCII relay ping location."
+            ) from error
+        if len(marker) >= PING_LOCATION_STRING_SIZE:
+            raise SteamworksError("Steam returned an oversized relay ping location.")
+        return marker
+
+    def publish_relay_location(self, lobby_id: int) -> bool:
+        self._ensure_relay_diagnostics()
+        if not isinstance(lobby_id, int) or isinstance(lobby_id, bool):
+            raise ValueError("Lobby ID must be an integer.")
+        if not 0 < lobby_id <= 0xFFFFFFFFFFFFFFFF:
+            raise ValueError("Lobby ID must be a positive 64-bit integer.")
+
+        marker = self.get_local_ping_location_string()
+        if not marker:
+            return False
+        encoded_marker = marker.encode("ascii")
+        parts = [
+            encoded_marker[index : index + PING_LOCATION_CHUNK_SIZE]
+            for index in range(0, len(encoded_marker), PING_LOCATION_CHUNK_SIZE)
+        ]
+        if not 1 <= len(parts) <= PING_LOCATION_MAX_PARTS:
+            raise SteamworksError("Steam returned an invalid relay ping location size.")
+
+        self._set_network_diagnostic_presence("active", "0")
+        self._set_network_diagnostic_presence("lobby", str(lobby_id))
+        self._set_network_diagnostic_presence("updated", str(int(time.time())))
+        self._set_network_diagnostic_presence("parts", str(len(parts)))
+        for index, part in enumerate(parts):
+            self._set_network_diagnostic_presence(
+                f"location{index}", part.decode("ascii")
+            )
+        self._set_network_diagnostic_presence("active", "1")
+        return True
+
+    def stop_relay_location_sharing(self) -> None:
+        self._ensure_relay_diagnostics()
+        self._set_network_diagnostic_presence("active", "0")
+
+    def _set_network_diagnostic_presence(self, name: str, value: str) -> None:
+        if not self._set_rich_presence(
+            self._friends,
+            f"{RELAY_PRESENCE_PREFIX}{name}".encode("ascii"),
+            value.encode("ascii"),
+        ):
+            raise SteamworksError(
+                f"Steam rejected the network diagnostic Rich Presence field {name!r}."
+            )
+
+    def _get_network_diagnostic_presence(self, steam_id: int) -> dict[str, str]:
+        presence: dict[str, str] = {}
+        for name in ("active", "lobby", "updated", "parts"):
+            presence[name] = self._get_friend_rich_presence_value(
+                steam_id, f"{RELAY_PRESENCE_PREFIX}{name}"
+            )
+        try:
+            part_count = int(presence["parts"])
+        except ValueError:
+            return presence
+        if 1 <= part_count <= PING_LOCATION_MAX_PARTS:
+            for index in range(part_count):
+                presence[f"location{index}"] = self._get_friend_rich_presence_value(
+                    steam_id, f"{RELAY_PRESENCE_PREFIX}location{index}"
+                )
+        return presence
+
+    def _get_friend_rich_presence_value(self, steam_id: int, key: str) -> str:
+        value_bytes = self._api.SteamAPI_ISteamFriends_GetFriendRichPresence(
+            self._friends, steam_id, key.encode("ascii")
+        )
+        if not isinstance(value_bytes, bytes):
+            return ""
+        try:
+            return value_bytes.decode("ascii").strip()[:PING_LOCATION_STRING_SIZE]
+        except UnicodeDecodeError:
+            return ""
+
+    @staticmethod
+    def _read_shared_ping_location(
+        presence: dict[str, str],
+        lobby_id: int,
+        *,
+        now: int | None = None,
+    ) -> tuple[str, str]:
+        if presence.get("active") != "1":
+            return "", "host_not_sharing"
+        if presence.get("lobby") != str(lobby_id):
+            return "", "lobby_mismatch"
+        updated_text = presence.get("updated", "")
+        if (
+            not updated_text
+            or len(updated_text) > 12
+            or not updated_text.isascii()
+            or not updated_text.isdecimal()
+        ):
+            return "", "invalid_host_location"
+        updated = int(updated_text)
+        current_time = int(time.time()) if now is None else now
+        age = current_time - updated
+        if age < -60 or age > PING_LOCATION_MAX_AGE_SECONDS:
+            return "", "host_location_expired"
+        try:
+            part_count = int(presence.get("parts", ""))
+        except ValueError:
+            return "", "invalid_host_location"
+        if not 1 <= part_count <= PING_LOCATION_MAX_PARTS:
+            return "", "invalid_host_location"
+        parts = [presence.get(f"location{index}", "") for index in range(part_count)]
+        if any(not part or len(part) > PING_LOCATION_CHUNK_SIZE for part in parts):
+            return "", "invalid_host_location"
+        marker = "".join(parts)
+        if len(marker) >= PING_LOCATION_STRING_SIZE:
+            return "", "invalid_host_location"
+        return marker, "ready"
+
+    def estimate_host_relay_ping(
+        self, host_steam_id: int, lobby_id: int
+    ) -> dict[str, object]:
+        result: dict[str, object] = {
+            "relay_estimate_ms": None,
+            "relay_estimate_status": "host_not_sharing",
+        }
+        if not getattr(self, "_relay_diagnostics_available", False):
+            result["relay_estimate_status"] = "unsupported"
+            return result
+        presence = self._get_network_diagnostic_presence(host_steam_id)
+        marker, status = self._read_shared_ping_location(presence, lobby_id)
+        if status != "ready":
+            result["relay_estimate_status"] = status
+            return result
+
+        self._ensure_relay_diagnostics()
+        self._api.SteamAPI_RunCallbacks()
+        self._init_relay_network_access(self._networking_utils)
+        host_location = ctypes.create_string_buffer(PING_LOCATION_SIZE)
+        if not self._parse_ping_location_string(
+            self._networking_utils,
+            marker.encode("ascii"),
+            ctypes.byref(host_location),
+        ):
+            result["relay_estimate_status"] = "invalid_host_location"
+            return result
+        deadline = time.monotonic() + LOCAL_PING_LOCATION_WAIT_SECONDS
+        while True:
+            local_location = ctypes.create_string_buffer(PING_LOCATION_SIZE)
+            local_age = float(
+                self._get_local_ping_location(
+                    self._networking_utils, ctypes.byref(local_location)
+                )
+            )
+            if local_age >= 0:
+                break
+            if time.monotonic() >= deadline:
+                result["relay_estimate_status"] = "local_location_unavailable"
+                return result
+            self._api.SteamAPI_RunCallbacks()
+            time.sleep(0.1)
+        estimate = int(
+            self._estimate_ping_time_between_locations(
+                self._networking_utils,
+                ctypes.byref(local_location),
+                ctypes.byref(host_location),
+            )
+        )
+        if estimate < 0:
+            result["relay_estimate_status"] = "estimate_unavailable"
+            return result
+        result["relay_estimate_ms"] = estimate
+        result["relay_estimate_status"] = "estimated"
+        return result
+
     def _request_lobby_metadata(self, lobby_id: int) -> dict[str, str]:
         if not self._api.SteamAPI_ISteamMatchmaking_RequestLobbyData(
             self._matchmaking, lobby_id
@@ -745,6 +1095,7 @@ class SteamClient:
         try:
             member_count = self.get_lobby_member_count(lobby_id)
             members: list[dict[str, object]] = []
+            host_steam_id = int(self.get_lobby_owner(lobby_id))
             for index in range(member_count):
                 member_id = int(
                     self._api.SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(
@@ -756,6 +1107,7 @@ class SteamClient:
                 members.append(
                     {
                         "steam_id": str(member_id),
+                        "is_host": member_id == host_steam_id,
                         **self.get_profile_info(member_id),
                     }
                 )
@@ -772,20 +1124,168 @@ class SteamClient:
                     for index in range(data_count)
                 )
             }
+            server_info = self.get_lobby_game_server(lobby_id)
+            host_network = self._read_host_network(metadata, server_info)
+            host_network.update(
+                self.estimate_host_relay_ping(host_steam_id, lobby_id)
+            )
+
+            host = next(
+                (member for member in members if member["is_host"]),
+                None,
+            )
+            if host is not None:
+                host.update(host_network)
+
             return {
                 "status": "ok",
                 "lobby_id": str(lobby_id),
                 "message": "Lobby inspected; you have left the lobby.",
-                "host_steam_id": str(self.get_lobby_owner(lobby_id)),
+                "host_steam_id": str(host_steam_id),
                 "current_players": member_count,
                 "max_players": self.get_lobby_member_limit(lobby_id),
                 "metadata": metadata,
                 "members": members,
+                "host": host,
+                "host_network": host_network,
             }
         finally:
             self._api.SteamAPI_ISteamMatchmaking_LeaveLobby(
                 self._matchmaking, lobby_id
             )
+
+    def get_lobby_game_server(self, lobby_id: int) -> dict[str, object]:
+        function = getattr(
+            self._api,
+            "SteamAPI_ISteamMatchmaking_GetLobbyGameServer",
+            None,
+        )
+        if function is None:
+            return {"ip_address": "", "port": None, "server_steam_id": ""}
+
+        ip_value = ctypes.c_uint32()
+        port_value = ctypes.c_uint16()
+        server_steam_id = ctypes.c_uint64()
+        found = bool(
+            function(
+                self._matchmaking,
+                lobby_id,
+                ctypes.byref(ip_value),
+                ctypes.byref(port_value),
+                ctypes.byref(server_steam_id),
+            )
+        )
+        if not found:
+            return {"ip_address": "", "port": None, "server_steam_id": ""}
+
+        ip_address = ""
+        if ip_value.value:
+            ip_address = _format_game_server_ip(ip_value.value)
+        port = int(port_value.value) if port_value.value else None
+        steam_id = int(server_steam_id.value)
+        return {
+            "ip_address": ip_address,
+            "port": port,
+            "server_steam_id": str(steam_id) if steam_id else "",
+        }
+
+    @staticmethod
+    def _read_host_network(
+        metadata: dict[str, str],
+        server_info: dict[str, object],
+    ) -> dict[str, object]:
+        normalized_metadata = {
+            "".join(character for character in key.lower() if character.isalnum()): value
+            for key, value in metadata.items()
+        }
+        ping_ms = SteamClient._read_numeric_metadata(
+            normalized_metadata,
+            ("ping", "pingms", "latency", "hostping", "latencyms"),
+        )
+        loss_percent = SteamClient._read_numeric_metadata(
+            normalized_metadata,
+            ("loss", "packetloss", "packetlosspercent", "losspercent"),
+        )
+        ip_address = next(
+            (
+                address
+                for key in (
+                    "ip",
+                    "ipaddress",
+                    "serverip",
+                    "hostip",
+                    "address",
+                    "gameserverip",
+                )
+                if (address := _parse_game_server_ip(normalized_metadata.get(key, "")))
+            ),
+            server_info["ip_address"],
+        )
+        metadata_port = SteamClient._read_numeric_metadata(
+            normalized_metadata,
+            ("port", "serverport", "hostport", "gameserverport"),
+            allow_float=False,
+        )
+        if metadata_port is not None and 1 <= metadata_port <= 65535:
+            port = int(metadata_port)
+        else:
+            port = server_info["port"]
+        metadata_server_steam_id = normalized_metadata.get(
+            "gameserversteamid", ""
+        ).strip()
+        if (
+            len(metadata_server_steam_id) > 20
+            or not metadata_server_steam_id.isascii()
+            or not metadata_server_steam_id.isdecimal()
+            or not 0 < int(metadata_server_steam_id) <= 0xFFFFFFFFFFFFFFFF
+        ):
+            metadata_server_steam_id = ""
+        server_steam_id = (
+            metadata_server_steam_id or server_info["server_steam_id"]
+        )
+        address_status = (
+            "advertised"
+            if ip_address or port is not None
+            else "steam_identity_only"
+            if server_steam_id
+            else "not_advertised"
+        )
+        return {
+            "ip_address": ip_address,
+            "port": port,
+            "ping_ms": ping_ms,
+            "loss_percent": loss_percent,
+            "server_steam_id": server_steam_id,
+            "address_status": address_status,
+            "ping_status": "published" if ping_ms is not None else "not_published",
+            "loss_status": (
+                "published" if loss_percent is not None else "not_published"
+            ),
+        }
+
+    @staticmethod
+    def _read_numeric_metadata(
+        metadata: dict[str, str],
+        keys: tuple[str, ...],
+        *,
+        allow_float: bool = True,
+    ) -> float | int | None:
+        for key in keys:
+            raw = metadata.get(key, "").strip()
+            if not raw or len(raw) > 32:
+                continue
+            if not allow_float:
+                if not raw.isascii() or not raw.isdecimal():
+                    continue
+                return int(raw)
+            try:
+                value = float(raw)
+            except ValueError:
+                continue
+            if value < 0:
+                continue
+            return int(value) if value.is_integer() else value
+        return None
 
     def get_lobby_member_count(self, lobby_id: int) -> int:
         return int(self._get_lobby_member_count(self._matchmaking, lobby_id))

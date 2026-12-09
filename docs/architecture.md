@@ -19,11 +19,12 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 | `web_server.py` — `LobbyService` | Owns one `SteamClient`, serializes Steam operations through a dedicated worker queue, shares cached lobby snapshots, and retains short-lived profile results. |
 | `web_server.py` — HTTP server/handler | Serves the API and static UI, validates HTTP inputs, applies local-request restrictions to the local friend endpoint, and delegates operations to services. |
 | `steam_client.py` — `SteamClient` | Windows `ctypes` boundary for `steam_api64.dll`: initialization/shutdown, callback pumping, lobby and friend queries, profile data, joins, and inspection. |
+| `steam_game.py` | Finds installed Steam libraries, requests graceful closure of supported game processes, and asks Steam to launch the selected installed game during a game switch. |
 | `parser.py` | Converts Steam lobby source data into immutable `LobbyInfo` values and serializable JSON-ready dictionaries. |
 | `web_auth.py` — `HostedFriendService` | Optional OpenID verification, signed in-memory sessions, CSRF checks, expiring one-use pairing, and private companion snapshot relay/sanitization. |
-| `companion.py` | Runs beside the visitor's Steam client; reads that user's visible friend presence and periodically sends snapshots to the paired web session over HTTP(S). |
+| `companion.py` | Runs beside the visitor's Steam client; reads visible friend presence for the paired web session or, in explicit host mode, publishes a temporary Steam relay-location marker for friends. |
 | `static/index.html` | Browser UI, client-side filtering/rendering, and per-browser player bookmarks. It talks to the HTTP API and does not call Steamworks itself. |
-| `steam_appid.txt`, `game_name.txt` | Runtime game configuration. `steam_client.py` reads these next to the selected application/config directory. |
+| `steam_appid.txt`, `game_name.txt` | Runtime game configuration. `steam_client.py` reads these next to the selected application/config directory; the local-only game picker updates them and restarts the monitor. |
 | `build_standalone.ps1`, `*.spec` | Build and packaging configuration for the Windows standalone applications. |
 
 ## Main runtime flows
@@ -31,8 +32,12 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 ### Local lobby monitoring
 
 1. `main.py` creates `LobbyService` and starts it.
-2. The service worker constructs and initializes `SteamClient`; startup errors
-   are propagated so the application exits with a clear failure.
+2. The service worker constructs and initializes `SteamClient`; it clears an
+   inherited `SteamAppId` so `steam_appid.txt` remains authoritative. Startup
+   errors are propagated so the application exits with a clear failure. After
+   initialization, the Steamworks-reported AppID is checked against the
+   configured AppID; a mismatch shuts down the session instead of serving
+   another game's lobby data.
 3. HTTP requests for a snapshot enqueue work on that one worker. The worker
    pumps Steam callbacks and queries Steamworks, then the service returns a
    cached result to HTTP handlers.
@@ -41,9 +46,44 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 5. `static/index.html` renders the data and requests refreshes/actions through
    the API.
 
+The local UI can update the selected game's AppID and display name. The API
+saves both configuration files and shuts down the current process; the entry
+point waits for the Steam worker and old process to exit, gracefully closes
+running supported game processes, and then relaunches. The new monitor asks
+Steam to launch the selected game when it is installed. An uninstalled custom
+AppID can still be monitored but cannot be launched. The browser reloads once
+the new server is healthy and reports launch failures or a rollback. If
+Steamworks startup fails for a non-default game, the entry point restores the
+Hearts of Iron IV configuration and retries once. A failure on the default game
+is reported without another restart. The configuration endpoint is restricted
+to loopback requests.
+
 Lobby queries are demand-driven, not a periodic background poller. A query
 timeout or Steamworks error is represented explicitly while retaining a
 previous lobby snapshot when one is available.
+
+Lobby inspection temporarily joins through `SteamClient`, returns the owner and
+member profiles, and then leaves. Host network details are optional: the client
+reads advertised lobby game-server IP/port and server Steam ID through
+matchmaking when available, plus compatible ping/loss values from lobby
+metadata. Steam matchmaking does not guarantee live ping or packet-loss
+measurements, so the browser reports that they were not published rather than
+inventing values. When Steam supplies only a server identity and no address, the
+browser distinguishes that from a parser failure and reports that no direct
+address was advertised.
+
+An opted-in host can run `companion.py --share-relay-estimate --lobby-id ...`.
+The companion publishes a serialized Steam ping-location marker in
+app-specific Rich Presence, associated with that lobby ID and refreshed while
+the companion is running. This marker is visible to the host's Steam friends;
+it contains no IP address, but does reveal an approximate relay-network
+location. A viewer who is a Steam friend can compare the marker with their own
+Steam ping location to display a Steam relay-route RTT estimate. The marker is
+ignored if it is for another lobby or older than three minutes. Ctrl+C marks it
+inactive. This is a route estimate, not a measurement of the game's active
+connection, and does not measure packet loss. It requires compatible
+Steamworks networking-utils exports; if unavailable, regular lobby inspection
+continues without the estimate.
 
 ### Player bookmarks
 
@@ -93,7 +133,9 @@ category or evaluate unbookmarked players.
 - **Privacy boundary:** only data shared by Steam and allowlisted by the
   companion/server is relayed. Pairing binds that data to one verified Steam
   account and one web session. Do not imply that OpenID grants access to private
-  data.
+  data. Host relay diagnostics are a separate explicit opt-in and their
+  app-specific Rich Presence is visible to Steam friends; never expose or
+  derive a direct IP address from the relay marker.
 - **Credential boundary:** the app must not collect Steam passwords or Steam
   Guard codes. Never expose a server-side secret to the browser or commit it.
 - **Deployment boundary:** the standard-library HTTP server is suitable for the
