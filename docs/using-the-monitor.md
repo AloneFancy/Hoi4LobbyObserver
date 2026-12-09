@@ -1,0 +1,72 @@
+# Using the monitor
+
+The local app queries Steamworks matchmaking on its dedicated worker thread.
+An unfiltered worldwide query returns up to 50 lobbies; Steam callbacks are
+pumped while the app waits for the result.
+
+## Find and inspect lobbies
+
+- **Refresh Now** (or reloading the page) requests a fresh lobby list. Choose
+  an auto-refresh interval of Off, 10, 20, 30, or 60 seconds if desired.
+- Filter by name, mod, description, version, checksum, `CSteamID`, join phase,
+  access, or open slots.
+- **Raw Meta** displays the raw key/value metadata returned by Steamworks.
+- The Host column uses Steamworks `GetLobbyOwner` when available and falls back
+  to `CSTEAMID` metadata. Steam may not resolve an owner until the local client
+  has joined or connected to the lobby.
+
+Click a lobby ID to ask Steam to open Hearts of Iron IV and join. **Fake Join**
+calls Steamworks `JoinLobby` directly and does not launch the game. Steam may
+reject the request if the lobby is full, password-protected, unavailable, or
+otherwise inaccessible. A successful Steam lobby join does not necessarily put
+you in the game's in-game player list; other lobby members may see your Steam
+account join.
+
+To inspect an unlisted room, enter its lobby ID under **Inspect a lobby by room
+ID**. Inspection temporarily joins the lobby, reads its metadata and member
+profiles, then leaves. Other members may briefly see your account join; this
+does not bypass Steam's access rules.
+
+The host card may show a server IP, port, ping, packet-loss percentage, and
+server Steam ID when Steam or lobby metadata provides them. Ping and packet-loss
+values are not guaranteed. If Steam provides only a server identity, the UI
+reports that no direct address was advertised.
+
+The Host profile link uses `GetLobbyOwner` when possible. Steam may return an
+owner ID of zero until the local client connects; the UI then uses the game's
+`CSTEAMID` metadata fallback when available.
+
+## Browser-only player bookmarks
+
+You can add a SteamID64 manually or categorize a member from a lobby inspection.
+Categories include Newcomer, Developing, Repeat Mistakes, Average, Skilled, and
+Expert. Repeat Mistakes and Expert bookmarks receive distinct red and green
+highlights during inspection. These are your notes, not automatic judgments of
+unbookmarked players. Bookmarks are saved in this browser profile's local
+storage and are not sent to the server or synchronized to other devices.
+
+## Check friends
+
+**Check friends** uses the Steam account already signed in to the local client
+to show friends whose HOI4 presence Steam makes visible, including published
+country/year Rich Presence. If Steam shares a lobby ID, the monitor can request
+that lobby's public metadata without joining it. This local feature does not
+ask for Steam passwords or Steam Guard codes.
+
+## Optional host relay-route estimate
+
+A host can run the following command on their signed-in PC while a lobby is
+active:
+
+```powershell
+python companion.py --share-relay-estimate --lobby-id "<lobby-id>"
+```
+
+This publishes a temporary Steam networking-location marker through
+app-specific Rich Presence to the host's Steam friends. It does not publish an
+IP address. Friends inspecting that exact lobby may see a relay-route RTT
+estimate; this is not the game's actual session ping and does not measure packet
+loss. The marker expires after three minutes and Ctrl+C deactivates it. This
+mode does not send hosted friend-presence snapshots.
+
+For the hosted companion flow, see [Hosted Steam sign-in with a local companion](hosted-friend-presence.md).
