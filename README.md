@@ -130,6 +130,9 @@ By default, the server listens on `http://127.0.0.1:8000`. Open that URL in your
 python main.py --open
 ```
 
+If port 8000 is already in use, the app automatically selects an available port
+and prints the URL to use.
+
 Optional flags:
 
 - `--host 127.0.0.1` — host interface to bind

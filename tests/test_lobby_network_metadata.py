@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import ctypes
+import io
 import json
 import os
+from contextlib import redirect_stdout
 from pathlib import Path
+import socket
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import time
@@ -402,6 +405,54 @@ class GameConfigIntegrationTests(unittest.TestCase):
         self.assertEqual(service.saved_config, (236850, "Europa Universalis IV"))
         restart.assert_called_once()
         self.assertFalse(restart.call_args.kwargs["launch_selected_game"])
+
+    def test_default_port_conflict_falls_back_to_ephemeral_port(self) -> None:
+        class FakeService:
+            app_id = 394360
+            game_name = "Hearts of Iron IV"
+
+            def start(self) -> None:
+                return
+
+            def close(self) -> None:
+                return
+
+        class NonBlockingProbeServer(LobbyHTTPServer):
+            def serve_forever(self, poll_interval: float = 0.5) -> None:
+                return
+
+        service = FakeService()
+        output = io.StringIO()
+        with socket.socket() as occupied_server:
+            occupied_server.setsockopt(
+                socket.SOL_SOCKET, socket.SO_REUSEADDR, 1
+            )
+            occupied_server.bind(("127.0.0.1", 0))
+            occupied_server.listen()
+            occupied_port = occupied_server.getsockname()[1]
+
+            with (
+                patch("main.DEFAULT_PORT", occupied_port),
+                patch("main.LobbyService", return_value=service),
+                patch(
+                    "main.HostedFriendService.from_environment",
+                    return_value=None,
+                ),
+                patch("main.LobbyHTTPServer", NonBlockingProbeServer),
+                redirect_stdout(output),
+            ):
+                result = main.main([])
+
+        self.assertEqual(result, 0)
+        self.assertIn(f"Port {occupied_port} is occupied", output.getvalue())
+        self.assertIn(
+            "Lobby Monitor running at http://127.0.0.1:",
+            output.getvalue(),
+        )
+        self.assertNotIn(
+            f"running at http://127.0.0.1:{occupied_port} ",
+            output.getvalue(),
+        )
 
     def test_restart_waits_for_parent_and_reuses_script_without_duplicate_tab(self) -> None:
         script_path = Path("C:/app/main.py")

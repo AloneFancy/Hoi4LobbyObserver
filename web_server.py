@@ -339,7 +339,7 @@ class LobbyService:
 
 
 class LobbyHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+    allow_reuse_address = sys.platform != "win32"
     daemon_threads = True
 
     def __init__(

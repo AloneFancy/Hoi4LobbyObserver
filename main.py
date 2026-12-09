@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import errno
 import os
 from pathlib import Path
 import subprocess
@@ -187,7 +188,15 @@ def main(argv: list[str] | None = None) -> int:
         service = LobbyService()
         service.start()
         steam_started = True
-        server = LobbyHTTPServer((args.host, args.port), service, auth_service)
+        try:
+            server = LobbyHTTPServer((args.host, args.port), service, auth_service)
+        except OSError as error:
+            if args.port != DEFAULT_PORT or error.errno != errno.EADDRINUSE:
+                raise
+            print(
+                f"Port {DEFAULT_PORT} is occupied; selecting an available port."
+            )
+            server = LobbyHTTPServer((args.host, 0), service, auth_service)
         if args.launch_selected_game:
             try:
                 if service.app_id is None:
