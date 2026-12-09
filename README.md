@@ -307,7 +307,8 @@ Endpoints:
 - `POST /api/inspect` — temporarily joins the requested lobby, returns its
   metadata and member profiles, then leaves; send
   `{"lobby_id":"<Steam lobby ID>"}` as JSON. Steam access rules still apply.
-- `GET /api/health` — returns `{"status": "ok"}`
+- `GET /api/health` — reports the active AppID, game name, and game launch
+  status along with `{"status": "ok"}`.
 - `GET /api/steam/friends/lobbies` — checks the signed-in Steam account's visible friends list for friends currently playing the configured game; returns only published country/year presence and, when Steam provides a lobby ID, safe lobby metadata. This endpoint is restricted to loopback requests and does not join any lobby.
 - `GET /api/auth/status` — reports local mode or the current hosted Steam sign-in session
 - `GET /auth/steam/login` and `GET /auth/steam/callback` — start and validate Steam OpenID sign-in when hosted auth is configured
@@ -351,10 +352,14 @@ While the monitor is running, click the game name in the page title to select
 Hearts of Iron IV, Europa Universalis IV or V, Victoria 3, or Northgard. Choose
 **Other game** to enter a game name and its actual Steam AppID; do not guess the
 AppID. Saving updates `steam_appid.txt` and `game_name.txt` in the active
-configuration directory, automatically restarts the monitor, and reloads the
-current browser page. If Steamworks fails to start a selected non-HOI4 game, the
-monitor restores the Hearts of Iron IV configuration and restarts once; it
-reports an error rather than retrying if Hearts of Iron IV also fails.
+configuration directory, gracefully closes running supported games, restarts
+the monitor, and asks Steam to launch the selected installed game. The browser
+reloads after the new monitor starts. An uninstalled custom AppID can still be
+monitored but cannot be launched. If Steamworks fails to start a selected
+non-HOI4 game, the monitor restores the Hearts of Iron IV configuration and
+restarts once; it reports an error rather than retrying if Hearts of Iron IV
+also fails. If a running game does not close gracefully, the switch is cancelled
+and the previous configuration is restored.
 
 The files can also be edited manually: `steam_appid.txt` contains only the
 numeric AppID, while `game_name.txt` contains the displayed game name.

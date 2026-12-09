@@ -12,7 +12,8 @@ import time
 import webbrowser
 
 from steam_client import SteamworksError
-from web_server import LobbyHTTPServer, LobbyService
+from steam_game import SteamGameError, close_supported_games, launch_steam_game
+from web_server import DEFAULT_GAME_APP_ID, LobbyHTTPServer, LobbyService
 from web_auth import HostedAuthError, HostedFriendService
 
 
@@ -65,6 +66,7 @@ def _restart_application(
     arguments: list[str],
     script_path: Path,
     reopen_existing_page: bool,
+    launch_selected_game: bool = False,
 ) -> None:
     restart_arguments: list[str] = []
     skip_wait_pid = False
@@ -73,7 +75,9 @@ def _restart_application(
             skip_wait_pid = False
         elif argument == "--wait-for-pid":
             skip_wait_pid = True
-        elif not argument.startswith("--wait-for-pid="):
+        elif argument not in ("--launch-selected-game",) and not argument.startswith(
+            "--wait-for-pid="
+        ):
             restart_arguments.append(argument)
 
     if reopen_existing_page:
@@ -83,6 +87,8 @@ def _restart_application(
             if argument not in ("--open", "--no-open")
         ]
         restart_arguments.append("--no-open")
+    if launch_selected_game:
+        restart_arguments.append("--launch-selected-game")
     restart_arguments.extend(("--wait-for-pid", str(os.getpid())))
 
     if getattr(sys, "frozen", False):
@@ -149,6 +155,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=argparse.SUPPRESS,
     )
+    parser.add_argument(
+        "--launch-selected-game",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
     return parser.parse_args(argv)
 
 
@@ -167,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     server: LobbyHTTPServer | None = None
     restart_requested = False
     reopen_existing_page = False
+    launch_selected_game_after_restart = False
+    restore_previous_game_if_close_fails = False
     steam_started = False
     exit_code = 0
     try:
@@ -175,6 +188,29 @@ def main(argv: list[str] | None = None) -> int:
         service.start()
         steam_started = True
         server = LobbyHTTPServer((args.host, args.port), service, auth_service)
+        if args.launch_selected_game:
+            try:
+                if service.app_id is None:
+                    raise SteamworksError(
+                        "Steam AppID was unavailable after service startup."
+                    )
+                if launch_steam_game(service.app_id):
+                    server.game_launch_status = "requested"
+                    print(f"Asked Steam to launch {service.game_name}.")
+                else:
+                    server.game_launch_status = "not_installed"
+                    print(
+                        f"{service.game_name} is not installed; the lobby monitor "
+                        "will run without launching the game.",
+                        file=sys.stderr,
+                    )
+            except SteamGameError as error:
+                print(
+                    f"Could not launch {service.game_name} through Steam: {error}",
+                    file=sys.stderr,
+                )
+                server.game_launch_status = "failed"
+                exit_code = 1
         url = f"http://{args.host}:{server.server_port}"
         if auth_service is not None:
             url = f"{auth_service.public_base_url} (Steam web sign-in enabled)"
@@ -190,11 +226,14 @@ def main(argv: list[str] | None = None) -> int:
         server.serve_forever()
         restart_requested = server.restart_requested
         reopen_existing_page = restart_requested
+        launch_selected_game_after_restart = server.launch_game_requested
+        restore_previous_game_if_close_fails = server.launch_game_requested
     except KeyboardInterrupt:
         print("\nStopped.")
     except (HostedAuthError, SteamworksError) as error:
         if isinstance(error, SteamworksError) and service is not None:
             restart_requested = _restore_default_after_startup_failure(service, error)
+            launch_selected_game_after_restart = restart_requested
             if not restart_requested:
                 exit_code = 1
         else:
@@ -204,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as error:
         if service is not None and not steam_started:
             restart_requested = _restore_default_after_startup_failure(service, error)
+            launch_selected_game_after_restart = restart_requested
             if not restart_requested:
                 exit_code = 1
         else:
@@ -217,8 +257,43 @@ def main(argv: list[str] | None = None) -> int:
             service.close()
 
     if restart_requested:
+        if launch_selected_game_after_restart and service is not None:
+            try:
+                close_supported_games(
+                    service.app_id
+                    if service.app_id is not None
+                    else DEFAULT_GAME_APP_ID
+                )
+            except SteamGameError as error:
+                print(
+                    f"Could not safely close the current Steam game: {error}",
+                    file=sys.stderr,
+                )
+                if restore_previous_game_if_close_fails:
+                    if service.app_id is None:
+                        print(
+                            "Could not restore the previous game selection because "
+                            "the previous AppID is unavailable.",
+                            file=sys.stderr,
+                        )
+                        return 1
+                    try:
+                        service.save_game_config(service.app_id, service.game_name)
+                    except (OSError, SteamworksError, ValueError) as restore_error:
+                        print(
+                            "Could not restore the previous game selection: "
+                            f"{restore_error}",
+                            file=sys.stderr,
+                        )
+                        return 1
+                launch_selected_game_after_restart = False
         try:
-            _restart_application(raw_argv, script_path, reopen_existing_page)
+            _restart_application(
+                raw_argv,
+                script_path,
+                reopen_existing_page,
+                launch_selected_game=launch_selected_game_after_restart,
+            )
         except OSError as error:
             print(f"Could not reopen the lobby monitor: {error}", file=sys.stderr)
             return 1

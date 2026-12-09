@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import main
+from steam_game import SteamGameError
 from steam_client import SteamClient, SteamworksError, _parse_game_server_ip
 from web_server import LobbyHTTPServer, LobbyService
 
@@ -225,6 +226,7 @@ class GameConfigIntegrationTests(unittest.TestCase):
                     "Victoria 3\n",
                 )
                 self.assertTrue(server.restart_requested)
+                self.assertTrue(server.launch_game_requested)
                 thread.join(timeout=3)
                 self.assertFalse(thread.is_alive())
             finally:
@@ -312,6 +314,7 @@ class GameConfigIntegrationTests(unittest.TestCase):
                 self.restored_default = restored_default
                 self.startup_error = startup_error
                 self.closed = False
+                self.app_id = 529340
 
             def start(self) -> None:
                 raise self.startup_error
@@ -338,6 +341,7 @@ class GameConfigIntegrationTests(unittest.TestCase):
                             "main.HostedFriendService.from_environment",
                             return_value=None,
                         ),
+                        patch("main.close_supported_games"),
                         patch("main._restart_application") as restart,
                     ):
                         result = main.main([])
@@ -348,6 +352,56 @@ class GameConfigIntegrationTests(unittest.TestCase):
                         restart.assert_called_once()
                     else:
                         restart.assert_not_called()
+
+    def test_failed_game_close_restores_previous_config_without_launching(self) -> None:
+        class FakeService:
+            app_id = 236850
+            game_name = "Europa Universalis IV"
+
+            def __init__(self) -> None:
+                self.saved_config: tuple[int, str] | None = None
+
+            def start(self) -> None:
+                return
+
+            def close(self) -> None:
+                return
+
+            def save_game_config(self, app_id: int, game_name: str) -> None:
+                self.saved_config = (app_id, game_name)
+
+        class FakeServer:
+            server_port = 8000
+            restart_requested = True
+            launch_game_requested = True
+
+            def serve_forever(self) -> None:
+                return
+
+            def server_close(self) -> None:
+                return
+
+        service = FakeService()
+        server = FakeServer()
+        with (
+            patch("main.LobbyService", return_value=service),
+            patch(
+                "main.HostedFriendService.from_environment",
+                return_value=None,
+            ),
+            patch("main.LobbyHTTPServer", return_value=server),
+            patch(
+                "main.close_supported_games",
+                side_effect=SteamGameError("The game did not close."),
+            ),
+            patch("main._restart_application") as restart,
+        ):
+            result = main.main([])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(service.saved_config, (236850, "Europa Universalis IV"))
+        restart.assert_called_once()
+        self.assertFalse(restart.call_args.kwargs["launch_selected_game"])
 
     def test_restart_waits_for_parent_and_reuses_script_without_duplicate_tab(self) -> None:
         script_path = Path("C:/app/main.py")
@@ -370,6 +424,36 @@ class GameConfigIntegrationTests(unittest.TestCase):
                 "--port",
                 "8000",
                 "--no-open",
+                "--wait-for-pid",
+                "4321",
+            ]
+        )
+
+    def test_restart_forwards_game_launch_and_replaces_stale_internal_flags(self) -> None:
+        with (
+            patch("main.sys.frozen", False, create=True),
+            patch("main.sys.executable", "python.exe"),
+            patch("main.os.getpid", return_value=4321),
+            patch("main.subprocess.Popen") as popen,
+        ):
+            main._restart_application(
+                [
+                    "--launch-selected-game",
+                    "--wait-for-pid",
+                    "111",
+                    "--launch-selected-game",
+                ],
+                Path("C:/app/main.py"),
+                True,
+                launch_selected_game=True,
+            )
+
+        popen.assert_called_once_with(
+            [
+                "python.exe",
+                str(Path("C:/app/main.py")),
+                "--no-open",
+                "--launch-selected-game",
                 "--wait-for-pid",
                 "4321",
             ]
@@ -487,6 +571,7 @@ class GameConfigIntegrationTests(unittest.TestCase):
             self.assertNotIn("__GAME_NAME_JSON__", page)
             self.assertEqual(health["app_id"], 12345)
             self.assertEqual(health["game_name"], "Example </script>")
+            self.assertEqual(health["game_launch_status"], "not_requested")
         finally:
             server.shutdown()
             server.server_close()

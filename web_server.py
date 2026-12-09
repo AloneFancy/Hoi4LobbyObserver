@@ -352,16 +352,26 @@ class LobbyHTTPServer(ThreadingHTTPServer):
         self.auth_service = auth_service
         self._restart_requested = threading.Event()
         self._restart_lock = threading.Lock()
+        self._launch_game_requested = False
+        self.game_launch_status = "not_requested"
         super().__init__(server_address, LobbyRequestHandler)
 
     @property
     def restart_requested(self) -> bool:
         return self._restart_requested.is_set()
 
-    def request_restart(self) -> None:
+    @property
+    def launch_game_requested(self) -> bool:
+        return self._launch_game_requested
+
+    def request_restart(self, *, launch_game: bool = False) -> None:
         with self._restart_lock:
             if self._restart_requested.is_set():
+                self._launch_game_requested = (
+                    self._launch_game_requested or launch_game
+                )
                 return
+            self._launch_game_requested = launch_game
             self._restart_requested.set()
         threading.Thread(target=self.shutdown, daemon=True).start()
 
@@ -391,6 +401,7 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
                     "status": "ok",
                     "app_id": self.server.service.app_id,
                     "game_name": self.server.service.game_name,
+                    "game_launch_status": self.server.game_launch_status,
                 },
             )
             return
@@ -975,7 +986,9 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
             app_id != self.server.service.app_id
             or game_name != self.server.service.game_name
         ):
-            self.server.request_restart()
+            self.server.request_restart(
+                launch_game=app_id != self.server.service.app_id
+            )
 
     def _serve_lobby_action(
         self,

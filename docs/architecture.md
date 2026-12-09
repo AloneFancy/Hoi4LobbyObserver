@@ -19,6 +19,7 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 | `web_server.py` — `LobbyService` | Owns one `SteamClient`, serializes Steam operations through a dedicated worker queue, shares cached lobby snapshots, and retains short-lived profile results. |
 | `web_server.py` — HTTP server/handler | Serves the API and static UI, validates HTTP inputs, applies local-request restrictions to the local friend endpoint, and delegates operations to services. |
 | `steam_client.py` — `SteamClient` | Windows `ctypes` boundary for `steam_api64.dll`: initialization/shutdown, callback pumping, lobby and friend queries, profile data, joins, and inspection. |
+| `steam_game.py` | Finds installed Steam libraries, requests graceful closure of supported game processes, and asks Steam to launch the selected installed game during a game switch. |
 | `parser.py` | Converts Steam lobby source data into immutable `LobbyInfo` values and serializable JSON-ready dictionaries. |
 | `web_auth.py` — `HostedFriendService` | Optional OpenID verification, signed in-memory sessions, CSRF checks, expiring one-use pairing, and private companion snapshot relay/sanitization. |
 | `companion.py` | Runs beside the visitor's Steam client; reads visible friend presence for the paired web session or, in explicit host mode, publishes a temporary Steam relay-location marker for friends. |
@@ -47,12 +48,15 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 
 The local UI can update the selected game's AppID and display name. The API
 saves both configuration files and shuts down the current process; the entry
-point waits for the Steam worker and old process to exit before relaunching, and
-the browser page reloads once the new server is healthy. If Steamworks startup
-fails for a non-default game, the entry point restores the Hearts of Iron IV
-configuration and retries once. A failure on the default game is reported
-without another restart. The configuration endpoint is restricted to loopback
-requests.
+point waits for the Steam worker and old process to exit, gracefully closes
+running supported game processes, and then relaunches. The new monitor asks
+Steam to launch the selected game when it is installed. An uninstalled custom
+AppID can still be monitored but cannot be launched. The browser reloads once
+the new server is healthy and reports launch failures or a rollback. If
+Steamworks startup fails for a non-default game, the entry point restores the
+Hearts of Iron IV configuration and retries once. A failure on the default game
+is reported without another restart. The configuration endpoint is restricted
+to loopback requests.
 
 Lobby queries are demand-driven, not a periodic background poller. A query
 timeout or Steamworks error is represented explicitly while retaining a

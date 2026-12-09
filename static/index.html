@@ -1396,7 +1396,7 @@
           <p class="subtitle">Worldwide Steamworks matchmaking lobby browser</p>
           <div id="gameConfigPanel" class="game-config" hidden>
             <p class="game-config-help">
-              Current: __GAME_NAME__ (AppID __APP_ID__). Saving restarts the monitor and reloads this page. If Steamworks cannot start the selected game, the configuration resets to Hearts of Iron IV.
+              Current: __GAME_NAME__ (AppID __APP_ID__). Saving closes running supported games, restarts the monitor, and asks Steam to launch the selected installed game. If Steamworks cannot start the selection, it resets to Hearts of Iron IV.
             </p>
             <form id="gameConfigForm" class="game-config-form">
               <label for="gamePresetSelect">
@@ -3142,7 +3142,7 @@
 
     async function waitForMonitorRestart(game) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      const deadline = Date.now() + 90000;
+      const deadline = Date.now() + 120000;
       let lastError = "The restarted monitor has not responded yet.";
       while (Date.now() < deadline) {
         try {
@@ -3156,7 +3156,35 @@
             health.app_id === Number(GAME_PRESETS.hoi4.app_id)
             && health.game_name === GAME_PRESETS.hoi4.game_name
           );
+          const previousGameIsActive = (
+            health.app_id === Number(document.body.dataset.appId)
+            && health.game_name === GAME_NAME
+          );
+          if (
+            response.ok
+            && previousGameIsActive
+            && !selectedGameIsActive
+          ) {
+            el.gameConfigStatus.textContent =
+              `Could not switch to ${game.game_name}; the previous game configuration was restored.`;
+            el.gameConfigStatus.className = "game-config-status error";
+            return;
+          }
           if (response.ok && (selectedGameIsActive || defaultGameIsActive)) {
+            let launchResult = "";
+            if (health.game_launch_status === "not_installed") {
+              launchResult = "not_installed";
+            } else if (health.game_launch_status === "failed") {
+              launchResult = "launch_failed";
+            } else if (defaultGameIsActive && !selectedGameIsActive) {
+              launchResult = "fallback";
+            }
+            if (launchResult) {
+              const nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.set("game_switch_result", launchResult);
+              window.location.assign(nextUrl);
+              return;
+            }
             window.location.reload();
             return;
           }
@@ -3171,6 +3199,23 @@
       el.gameConfigStatus.textContent =
         `Settings were saved, but the monitor did not restart. ${lastError}`;
       el.gameConfigStatus.className = "game-config-status error";
+    }
+
+    const gameSwitchResult = new URLSearchParams(window.location.search)
+      .get("game_switch_result");
+    const switchResultMessages = {
+      fallback: "The selected game could not start. The monitor has returned to Hearts of Iron IV.",
+      not_installed: "The lobby monitor is active, but this game is not installed, so Steam could not launch it.",
+      launch_failed: "The lobby monitor is active, but Steam could not launch the selected game.",
+    };
+    if (switchResultMessages[gameSwitchResult]) {
+      el.gameConfigPanel.hidden = false;
+      el.gameConfigToggle.setAttribute("aria-expanded", "true");
+      el.gameConfigStatus.textContent = switchResultMessages[gameSwitchResult];
+      el.gameConfigStatus.className = "game-config-status error";
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("game_switch_result");
+      window.history.replaceState(null, "", cleanUrl);
     }
 
     el.gameConfigForm.addEventListener("submit", async (event) => {
