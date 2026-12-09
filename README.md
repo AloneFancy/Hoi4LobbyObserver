@@ -164,8 +164,28 @@ Press **Ctrl+C** in the terminal to stop the server.
   in-game player list, and the host or game may remove you.
 - To inspect a room that is not listed, enter its lobby ID under **Inspect a
   lobby by room ID**. This performs a real temporary join, reads the lobby
-  metadata and member profiles, then leaves. It does not bypass Steam's access
-  rules, and other members may briefly see your account join.
+  metadata and member profiles, then leaves. The host is listed first in a
+  distinct highlighted card with its Steam ID and, when Steam or lobby metadata
+  provides it, server IP, port, ping, packet-loss percentage, and server Steam ID.
+  Ping and packet-loss values are shown only when the lobby publishes compatible
+  metadata; otherwise the UI says they were not published. If Steam provides
+  only a server identity, the UI explains that no direct address was advertised.
+  Steam matchmaking does not guarantee these measurements. Inspection does not
+  bypass Steam's access rules, and other members may briefly see your account join.
+  For a host-opt-in Steam relay-route RTT estimate, the host can run this on
+  their signed-in PC while the lobby is active:
+
+  ```powershell
+  python companion.py --share-relay-estimate --lobby-id "<lobby-id>"
+  ```
+
+  This publishes a temporary Steam networking location marker through
+  app-specific Rich Presence to the host's Steam friends. It does not publish an
+  IP address. Friends inspecting that exact lobby may see a relay-route RTT
+  estimate, which is not the game's actual session ping and does not measure
+  packet loss. The marker expires after three minutes and Ctrl+C deactivates it.
+  This command runs only the relay-location sharing mode; it does not also send
+  hosted friend-presence snapshots.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
 ## Hosted Steam sign-in with a local companion
@@ -287,7 +307,8 @@ Endpoints:
 - `POST /api/inspect` — temporarily joins the requested lobby, returns its
   metadata and member profiles, then leaves; send
   `{"lobby_id":"<Steam lobby ID>"}` as JSON. Steam access rules still apply.
-- `GET /api/health` — returns `{"status": "ok"}`
+- `GET /api/health` — reports the active AppID, game name, and game launch
+  status along with `{"status": "ok"}`.
 - `GET /api/steam/friends/lobbies` — checks the signed-in Steam account's visible friends list for friends currently playing the configured game; returns only published country/year presence and, when Steam provides a lobby ID, safe lobby metadata. This endpoint is restricted to loopback requests and does not join any lobby.
 - `GET /api/auth/status` — reports local mode or the current hosted Steam sign-in session
 - `GET /auth/steam/login` and `GET /auth/steam/callback` — start and validate Steam OpenID sign-in when hosted auth is configured
@@ -327,10 +348,23 @@ published host Steam ID. Do not assume another title uses HOI4's metadata keys.
 
 ### 2. Change the Steam AppID
 
-Use the target game's actual Steam AppID; do not guess it. Replace the contents
-of `steam_appid.txt` with that numeric AppID. `steam_client.py` reads and
-validates this file at startup; there is no separate AppID constant to change.
-Keep the filename and its existing lookup behavior unchanged.
+While the monitor is running, click the game name in the page title to select
+Hearts of Iron IV, Europa Universalis IV or V, Victoria 3, or Northgard. Choose
+**Other game** to enter a game name and its actual Steam AppID; do not guess the
+AppID. Saving updates `steam_appid.txt` and `game_name.txt` in the active
+configuration directory, gracefully closes running supported games, restarts
+the monitor, and asks Steam to launch the selected installed game. The browser
+reloads after the new monitor starts. An uninstalled custom AppID can still be
+monitored but cannot be launched. If Steamworks fails to start a selected
+non-HOI4 game, the monitor restores the Hearts of Iron IV configuration and
+restarts once; it reports an error rather than retrying if Hearts of Iron IV
+also fails. If a running game does not close gracefully, the switch is cancelled
+and the previous configuration is restored.
+
+The files can also be edited manually: `steam_appid.txt` contains only the
+numeric AppID, while `game_name.txt` contains the displayed game name.
+`steam_client.py` reads and validates both at startup. Keep their filenames and
+existing lookup behavior unchanged.
 
 The signed-in account must own or otherwise have access to the target game for
 Steamworks initialization to succeed. The initialization error reports the

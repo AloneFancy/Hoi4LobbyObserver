@@ -34,10 +34,19 @@ class _NoRedirectHandler(HTTPRedirectHandler):
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Send your signed-in Steam client's visible HOI4 friend presence to your web session."
+        description="Share visible Steam presence with your web session or opt in to a Steam relay estimate."
     )
-    parser.add_argument("--server", required=True, help="Hosted monitor origin, for example https://lobbies.example.com")
-    parser.add_argument("--pair-code", required=True, help="One-time code shown by the signed-in web session")
+    parser.add_argument("--server", help="Hosted monitor origin, for example https://lobbies.example.com")
+    parser.add_argument("--pair-code", help="One-time code shown by the signed-in web session")
+    parser.add_argument(
+        "--share-relay-estimate",
+        action="store_true",
+        help="Temporarily share your Steam relay location with Steam friends for this lobby.",
+    )
+    parser.add_argument(
+        "--lobby-id",
+        help="Lobby ID to associate with --share-relay-estimate.",
+    )
     parser.add_argument(
         "--interval",
         type=int,
@@ -45,6 +54,56 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"Seconds between updates (default: {DEFAULT_INTERVAL_SECONDS}).",
     )
     return parser.parse_args(argv)
+
+
+def _run_relay_location_sharing(args: argparse.Namespace) -> int:
+    lobby_id = str(args.lobby_id or "")
+    if (
+        not lobby_id
+        or len(lobby_id) > 20
+        or not lobby_id.isascii()
+        or not lobby_id.isdecimal()
+        or not 0 < int(lobby_id) <= 0xFFFFFFFFFFFFFFFF
+    ):
+        print("--lobby-id must be a positive 64-bit decimal lobby ID.", file=sys.stderr)
+        return 2
+    if not 10 <= args.interval <= 120:
+        print("--interval must be between 10 and 120 seconds.", file=sys.stderr)
+        return 2
+
+    client: SteamClient | None = None
+    initialized = False
+    try:
+        client = SteamClient()
+        client.initialize()
+        initialized = True
+        print(
+            "Sharing a temporary Steam relay location with your Steam friends "
+            f"for lobby {lobby_id}. No IP address is shared."
+        )
+        while True:
+            if client.publish_relay_location(int(lobby_id)):
+                print("Relay location shared; friends can estimate relay-route RTT.")
+            else:
+                print("Waiting for Steam to calculate a relay location.")
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print("\nStopping relay-location sharing.")
+        return 0
+    except (SteamworksError, OSError, ValueError) as error:
+        print(f"Relay-location sharing error: {error}", file=sys.stderr)
+        return 1
+    finally:
+        if client is not None:
+            if initialized:
+                try:
+                    client.stop_relay_location_sharing()
+                except SteamworksError as error:
+                    print(
+                        f"Could not deactivate the shared relay location: {error}",
+                        file=sys.stderr,
+                    )
+            client.close()
 
 
 def _validate_server_url(value: str) -> str:
@@ -120,6 +179,23 @@ def _request_json(
 
 def run(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.share_relay_estimate:
+        if args.server or args.pair_code:
+            print(
+                "--share-relay-estimate cannot be combined with --server or --pair-code.",
+                file=sys.stderr,
+            )
+            return 2
+        return _run_relay_location_sharing(args)
+    if args.lobby_id:
+        print("--lobby-id requires --share-relay-estimate.", file=sys.stderr)
+        return 2
+    if not args.server:
+        print("--server is required for hosted companion mode.", file=sys.stderr)
+        return 2
+    if not args.pair_code:
+        print("--pair-code is required for hosted companion mode.", file=sys.stderr)
+        return 2
     try:
         server = _validate_server_url(args.server)
     except ValueError as error:

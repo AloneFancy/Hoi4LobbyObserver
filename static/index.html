@@ -295,6 +295,7 @@
 
     .title-group {
       min-width: 0;
+      position: relative;
     }
 
     .title-group h1 {
@@ -319,6 +320,33 @@
       font-weight: 600;
     }
 
+    .game-title-button {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .game-title-icon {
+      color: var(--accent);
+      width: 0.75em;
+      height: 0.75em;
+      opacity: 0;
+      transform: translateX(-3px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .game-title-button:hover .game-title-icon,
+    .game-title-button:focus-visible .game-title-icon {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
     .subtitle {
       margin: 4px 0 0;
       font-size: 0.84rem;
@@ -330,6 +358,51 @@
       flex-wrap: wrap;
       align-items: center;
       gap: 10px;
+    }
+
+    .game-config {
+      position: absolute;
+      top: calc(100% + 10px);
+      left: 0;
+      z-index: 20;
+      width: min(440px, calc(100vw - 120px));
+      padding: 11px 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-card);
+    }
+
+    .game-config-help,
+    .game-config-status {
+      margin: 8px 0 0;
+      color: var(--text-muted);
+      font-size: 0.84rem;
+    }
+
+    .game-config-form,
+    .game-config-custom {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .game-config-form label,
+    .game-config-custom label {
+      display: grid;
+      gap: 5px;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+    }
+
+    .game-config-status.error {
+      color: var(--err);
+    }
+
+    .game-config-status.success {
+      color: var(--ok);
     }
 
     .control-box {
@@ -652,6 +725,57 @@
       border: 1px solid var(--border);
       border-radius: 7px;
       background: var(--surface-elevated);
+    }
+
+    .room-inspect-member.is-host {
+      grid-column: 1 / -1;
+      border: 2px solid #e3b341;
+      background: linear-gradient(110deg, rgba(227, 179, 65, 0.22), var(--surface-elevated));
+      box-shadow: inset 5px 0 #e3b341, 0 0 14px rgba(227, 179, 65, 0.16);
+    }
+
+    .room-inspect-host-badge {
+      display: inline-flex;
+      width: fit-content;
+      align-items: center;
+      color: #1b1608;
+      background: #e3b341;
+      border-radius: 999px;
+      padding: 2px 7px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .room-inspect-host-info {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .room-inspect-host-stat {
+      display: grid;
+      gap: 1px;
+      min-width: 0;
+      padding: 5px 7px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.12);
+    }
+
+    .room-inspect-host-stat span {
+      color: var(--text-muted);
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .room-inspect-host-stat strong {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-size: 0.78rem;
     }
 
     .room-inspect-member.bookmark-highlight-guidance {
@@ -1248,10 +1372,59 @@
         <img class="brand-logo" src="assets/undead_cowboy_logo.png" alt="Undead Cowboy">
         <div class="title-group">
           <h1>
-            __GAME_NAME__ Lobby Monitor
+            <button
+              id="gameConfigToggle"
+              class="game-title-button"
+              type="button"
+              aria-label="Choose game (currently __GAME_NAME__)"
+              aria-expanded="false"
+              aria-controls="gameConfigPanel">
+              __GAME_NAME__
+              <svg
+                class="game-title-icon"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true">
+                <path d="m10.75 2.25 3 3L6 13H3v-3zM9 4l3 3"/>
+              </svg>
+            </button>
+            Lobby Monitor
             <span class="appid-pill">AppID __APP_ID__</span>
           </h1>
           <p class="subtitle">Worldwide Steamworks matchmaking lobby browser</p>
+          <div id="gameConfigPanel" class="game-config" hidden>
+            <p class="game-config-help">
+              Current: __GAME_NAME__ (AppID __APP_ID__). Saving closes running supported games, restarts the monitor, and asks Steam to launch the selected installed game. If Steamworks cannot start the selection, it resets to Hearts of Iron IV.
+            </p>
+            <form id="gameConfigForm" class="game-config-form">
+              <label for="gamePresetSelect">
+                Game
+                <select id="gamePresetSelect" required>
+                  <option value="">Choose a game...</option>
+                  <option value="hoi4">Hearts of Iron IV</option>
+                  <option value="eu4">Europa Universalis IV</option>
+                  <option value="eu5">Europa Universalis V</option>
+                  <option value="victoria3">Victoria 3</option>
+                  <option value="northgard">Northgard</option>
+                  <option value="custom">Other game (enter AppID)</option>
+                </select>
+              </label>
+              <div id="customGameFields" class="game-config-custom" hidden>
+                <label for="customGameName">
+                  Game name
+                  <input id="customGameName" type="text" maxlength="100" autocomplete="off">
+                </label>
+                <label for="customGameAppId">
+                  Steam AppID
+                  <input id="customGameAppId" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="10" autocomplete="off">
+                </label>
+              </div>
+              <button id="saveGameConfigButton" class="btn-primary" type="submit">Save game</button>
+            </form>
+            <p id="gameConfigStatus" class="game-config-status" role="status" aria-live="polite"></p>
+          </div>
         </div>
       </div>
       <div class="refresh-controls">
@@ -1295,9 +1468,9 @@
       </div>
     </section>
 
-    <section class="room-inspect-card" aria-label="Steam friends playing HOI4">
+    <section class="room-inspect-card" aria-label="Steam friends playing __GAME_NAME__">
       <div class="friend-presence-header">
-        <strong>Friends playing Hearts of Iron IV</strong>
+        <strong>Friends playing __GAME_NAME__</strong>
         <button id="friendLobbiesButton" class="btn-primary" type="button" hidden>
           Check friends
         </button>
@@ -1422,6 +1595,14 @@
   </div>
 
   <script>
+    const GAME_NAME = __GAME_NAME_JSON__;
+    const GAME_PRESETS = {
+      hoi4: { app_id: "394360", game_name: "Hearts of Iron IV" },
+      eu4: { app_id: "236850", game_name: "Europa Universalis IV" },
+      eu5: { app_id: "3450310", game_name: "Europa Universalis V" },
+      victoria3: { app_id: "529340", game_name: "Victoria 3" },
+      northgard: { app_id: "466560", game_name: "Northgard" },
+    };
     const PLAYER_BOOKMARKS_STORAGE_KEY = "hoi4lobby.playerBookmarks.v1";
     const PLAYER_BOOKMARK_CATEGORIES = [
       {
@@ -1588,6 +1769,15 @@
       bookmarkSidebarContent: document.getElementById("bookmarkSidebarContent"),
       bookmarkCount: document.getElementById("bookmarkCount"),
       playerBookmarkForm: document.getElementById("playerBookmarkForm"),
+      gameConfigToggle: document.getElementById("gameConfigToggle"),
+      gameConfigPanel: document.getElementById("gameConfigPanel"),
+      gamePresetSelect: document.getElementById("gamePresetSelect"),
+      customGameFields: document.getElementById("customGameFields"),
+      customGameName: document.getElementById("customGameName"),
+      customGameAppId: document.getElementById("customGameAppId"),
+      gameConfigForm: document.getElementById("gameConfigForm"),
+      gameConfigStatus: document.getElementById("gameConfigStatus"),
+      saveGameConfigButton: document.getElementById("saveGameConfigButton"),
       bookmarkSteamId: document.getElementById("bookmarkSteamId"),
       bookmarkDisplayName: document.getElementById("bookmarkDisplayName"),
       bookmarkCategory: document.getElementById("bookmarkCategory"),
@@ -2117,7 +2307,7 @@
           throw new Error(data.message || `Could not join lobby ${id}.`);
         }
         state.joinedIds.add(id);
-        showJoinStatus(`Lobby ${id} joined. HOI4 was not launched.`, "success");
+        showJoinStatus(`Lobby ${id} joined. ${GAME_NAME} was not launched.`, "success");
       } catch (error) {
         showJoinStatus(error.message || `Could not join lobby ${id}.`, "warn");
       } finally {
@@ -2461,15 +2651,28 @@
 
       const members = document.createElement("div");
       members.className = "room-inspect-members";
-      for (const member of data.members || []) {
+      const inspectedMembers = [...(data.members || [])].sort((left, right) => {
+        if (left.steam_id === data.host_steam_id) return -1;
+        if (right.steam_id === data.host_steam_id) return 1;
+        return 0;
+      });
+      for (const member of inspectedMembers) {
         const card = document.createElement("div");
         card.className = "room-inspect-member";
+        const isHost = member.steam_id === data.host_steam_id || member.is_host === true;
+        if (isHost) card.classList.add("is-host");
         const avatar = document.createElement("canvas");
         avatar.width = 64;
         avatar.height = 64;
         drawSteamAvatar(avatar, member);
         const memberMain = document.createElement("div");
         memberMain.className = "room-inspect-member-main";
+        if (isHost) {
+          const hostBadge = document.createElement("span");
+          hostBadge.className = "room-inspect-host-badge";
+          hostBadge.textContent = "Host";
+          memberMain.appendChild(hostBadge);
+        }
         const profileLink = makeSteamProfileLink(member.steam_id);
         if (profileLink) {
           profileLink.classList.add("room-inspect-member-profile");
@@ -2480,6 +2683,46 @@
           name.className = "room-inspect-member-name";
           name.textContent = member.name || member.steam_id || "Unknown member";
           memberMain.appendChild(name);
+        }
+        if (isHost) {
+          const network = data.host_network || {};
+          const addressUnavailable = network.address_status === "steam_identity_only"
+            ? "Address not exposed (Steam identity only)"
+            : "No server address advertised";
+          const relayStatusMessages = {
+            host_not_sharing: "Host has not opted in",
+            lobby_mismatch: "Host is sharing for another lobby",
+            host_location_expired: "Host's shared relay location expired",
+            invalid_host_location: "Host relay location is invalid",
+            local_location_unavailable: "Local Steam relay location unavailable",
+            estimate_unavailable: "No route estimate available",
+            unsupported: "Not supported by this Steamworks SDK",
+          };
+          const relayEstimate = network.relay_estimate_ms != null
+            ? `${network.relay_estimate_ms} ms (estimated)`
+            : relayStatusMessages[network.relay_estimate_status] || "Unavailable";
+          const hostInfo = document.createElement("div");
+          hostInfo.className = "room-inspect-host-info";
+          const hostStats = [
+            ["Steam ID", member.steam_id || "Unavailable"],
+            ["IP address", network.ip_address || member.ip_address || addressUnavailable],
+            ["Port", network.port ?? member.port ?? addressUnavailable],
+            ["Ping", network.ping_ms != null ? `${network.ping_ms} ms` : "Not published by lobby"],
+            ["Steam relay RTT estimate", relayEstimate],
+            ["Packet loss", network.loss_percent != null ? `${network.loss_percent}%` : "Not measured by relay estimate"],
+            ["Server", network.server_steam_id || member.server_steam_id || "No Steam server identity"],
+          ];
+          for (const [label, value] of hostStats) {
+            const stat = document.createElement("div");
+            stat.className = "room-inspect-host-stat";
+            const statLabel = document.createElement("span");
+            statLabel.textContent = label;
+            const statValue = document.createElement("strong");
+            statValue.textContent = String(value);
+            stat.append(statLabel, statValue);
+            hostInfo.appendChild(stat);
+          }
+          memberMain.appendChild(hostInfo);
         }
         const highlightBadge = document.createElement("span");
         highlightBadge.className = "badge";
@@ -2542,7 +2785,7 @@
       const friends = Array.isArray(data.friends) ? data.friends : [];
       const summary = document.createElement("div");
       summary.className = "room-inspect-summary";
-      summary.textContent = `${friends.length} friend${friends.length === 1 ? "" : "s"} playing HOI4 · Steam: ${accountName}`;
+      summary.textContent = `${friends.length} friend${friends.length === 1 ? "" : "s"} playing ${GAME_NAME} · Steam: ${accountName}`;
       el.friendLobbiesResult.appendChild(summary);
 
       if (friends.length === 0) {
@@ -2858,6 +3101,166 @@
         el.playerBookmarkForm.reset();
         state.bookmarkMessage = existing ? "Player bookmark updated." : "Player bookmarked.";
         renderPlayerBookmarks();
+      }
+    });
+
+    el.gameConfigToggle.addEventListener("click", () => {
+      const opening = el.gameConfigPanel.hidden;
+      el.gameConfigPanel.hidden = !opening;
+      el.gameConfigToggle.setAttribute("aria-expanded", String(opening));
+      if (opening) el.gamePresetSelect.focus();
+    });
+
+    document.addEventListener("click", (event) => {
+      if (
+        el.gameConfigPanel.hidden
+        || el.gameConfigPanel.contains(event.target)
+        || el.gameConfigToggle.contains(event.target)
+      ) {
+        return;
+      }
+      el.gameConfigPanel.hidden = true;
+      el.gameConfigToggle.setAttribute("aria-expanded", "false");
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !el.gameConfigPanel.hidden) {
+        el.gameConfigPanel.hidden = true;
+        el.gameConfigToggle.setAttribute("aria-expanded", "false");
+        el.gameConfigToggle.focus();
+      }
+    });
+
+    el.gamePresetSelect.addEventListener("change", () => {
+      const custom = el.gamePresetSelect.value === "custom";
+      el.customGameFields.hidden = !custom;
+      el.customGameName.required = custom;
+      el.customGameAppId.required = custom;
+      el.gameConfigStatus.textContent = "";
+      el.gameConfigStatus.className = "game-config-status";
+    });
+
+    async function waitForMonitorRestart(game) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const deadline = Date.now() + 120000;
+      let lastError = "The restarted monitor has not responded yet.";
+      while (Date.now() < deadline) {
+        try {
+          const response = await fetch("/api/health", { cache: "no-store" });
+          const health = await response.json();
+          const selectedGameIsActive = (
+            health.app_id === Number(game.app_id)
+            && health.game_name === game.game_name
+          );
+          const defaultGameIsActive = (
+            health.app_id === Number(GAME_PRESETS.hoi4.app_id)
+            && health.game_name === GAME_PRESETS.hoi4.game_name
+          );
+          const previousGameIsActive = (
+            health.app_id === Number(document.body.dataset.appId)
+            && health.game_name === GAME_NAME
+          );
+          if (
+            response.ok
+            && previousGameIsActive
+            && !selectedGameIsActive
+          ) {
+            el.gameConfigStatus.textContent =
+              `Could not switch to ${game.game_name}; the previous game configuration was restored.`;
+            el.gameConfigStatus.className = "game-config-status error";
+            return;
+          }
+          if (response.ok && (selectedGameIsActive || defaultGameIsActive)) {
+            let launchResult = "";
+            if (health.game_launch_status === "not_installed") {
+              launchResult = "not_installed";
+            } else if (health.game_launch_status === "failed") {
+              launchResult = "launch_failed";
+            } else if (defaultGameIsActive && !selectedGameIsActive) {
+              launchResult = "fallback";
+            }
+            if (launchResult) {
+              const nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.set("game_switch_result", launchResult);
+              window.location.assign(nextUrl);
+              return;
+            }
+            window.location.reload();
+            return;
+          }
+          lastError = response.ok
+            ? "The monitor is still starting with the selected game."
+            : `The monitor returned HTTP ${response.status}.`;
+        } catch (error) {
+          lastError = error.message || "The monitor is still restarting.";
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      el.gameConfigStatus.textContent =
+        `Settings were saved, but the monitor did not restart. ${lastError}`;
+      el.gameConfigStatus.className = "game-config-status error";
+    }
+
+    const gameSwitchResult = new URLSearchParams(window.location.search)
+      .get("game_switch_result");
+    const switchResultMessages = {
+      fallback: "The selected game could not start. The monitor has returned to Hearts of Iron IV.",
+      not_installed: "The lobby monitor is active, but this game is not installed, so Steam could not launch it.",
+      launch_failed: "The lobby monitor is active, but Steam could not launch the selected game.",
+    };
+    if (switchResultMessages[gameSwitchResult]) {
+      el.gameConfigPanel.hidden = false;
+      el.gameConfigToggle.setAttribute("aria-expanded", "true");
+      el.gameConfigStatus.textContent = switchResultMessages[gameSwitchResult];
+      el.gameConfigStatus.className = "game-config-status error";
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("game_switch_result");
+      window.history.replaceState(null, "", cleanUrl);
+    }
+
+    el.gameConfigForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const preset = GAME_PRESETS[el.gamePresetSelect.value];
+      const game = preset || {
+        game_name: el.customGameName.value.trim(),
+        app_id: el.customGameAppId.value.trim(),
+      };
+      if (!game.game_name || !game.app_id) return;
+      if (!window.confirm(
+        `Save ${game.game_name} (AppID ${game.app_id})? The monitor will restart automatically.`
+      )) {
+        return;
+      }
+
+      el.saveGameConfigButton.disabled = true;
+      el.gameConfigStatus.textContent = "Saving game settings...";
+      el.gameConfigStatus.className = "game-config-status";
+      try {
+        const response = await fetch("/api/game", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(game),
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || `Could not save game settings (${response.status}).`);
+        }
+        if (data.restart_required) {
+          el.gameConfigStatus.textContent =
+            `Saved ${data.game_name} (AppID ${data.app_id}). Restarting the monitor...`;
+          el.gameConfigStatus.className = "game-config-status success";
+          await waitForMonitorRestart(game);
+        } else {
+          el.gameConfigStatus.textContent =
+            `${data.game_name} (AppID ${data.app_id}) is already active.`;
+          el.gameConfigStatus.className = "game-config-status success";
+        }
+      } catch (error) {
+        el.gameConfigStatus.textContent = error.message || "Could not save game settings.";
+        el.gameConfigStatus.className = "game-config-status error";
+      } finally {
+        el.saveGameConfigButton.disabled = false;
       }
     });
 
