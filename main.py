@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import os
+from pathlib import Path
+import subprocess
 import sys
+import time
 import webbrowser
 
 from steam_client import SteamworksError
@@ -13,6 +18,104 @@ from web_auth import HostedAuthError, HostedFriendService
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
+
+
+def _wait_for_process_exit(process_id: int) -> None:
+    if process_id <= 0 or process_id == os.getpid():
+        raise ValueError("A different positive process ID is required.")
+
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.c_uint32,
+        ]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_int
+
+        process_handle = kernel32.OpenProcess(0x00100000, False, process_id)
+        if not process_handle:
+            error_code = ctypes.get_last_error()
+            if error_code == 87:
+                return
+            raise ctypes.WinError(error_code)
+        try:
+            result = kernel32.WaitForSingleObject(process_handle, 0xFFFFFFFF)
+            if result == 0xFFFFFFFF:
+                raise ctypes.WinError(ctypes.get_last_error())
+            if result != 0:
+                raise OSError(f"Unexpected process wait result: {result}.")
+        finally:
+            kernel32.CloseHandle(process_handle)
+        return
+
+    while True:
+        try:
+            os.kill(process_id, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.05)
+
+
+def _restart_application(
+    arguments: list[str],
+    script_path: Path,
+    reopen_existing_page: bool,
+) -> None:
+    restart_arguments: list[str] = []
+    skip_wait_pid = False
+    for argument in arguments:
+        if skip_wait_pid:
+            skip_wait_pid = False
+        elif argument == "--wait-for-pid":
+            skip_wait_pid = True
+        elif not argument.startswith("--wait-for-pid="):
+            restart_arguments.append(argument)
+
+    if reopen_existing_page:
+        restart_arguments = [
+            argument
+            for argument in restart_arguments
+            if argument not in ("--open", "--no-open")
+        ]
+        restart_arguments.append("--no-open")
+    restart_arguments.extend(("--wait-for-pid", str(os.getpid())))
+
+    if getattr(sys, "frozen", False):
+        command = [sys.executable, *restart_arguments]
+    else:
+        command = [sys.executable, str(script_path), *restart_arguments]
+    subprocess.Popen(command)
+
+
+def _restore_default_after_startup_failure(
+    service: LobbyService,
+    error: Exception,
+) -> bool:
+    try:
+        restored_default = service.reset_to_default_game()
+    except SteamworksError as reset_error:
+        print(f"Startup error for {service.game_name}: {error}", file=sys.stderr)
+        print(
+            "Could not restore the Hearts of Iron IV configuration: "
+            f"{reset_error}",
+            file=sys.stderr,
+        )
+        return False
+
+    if not restored_default:
+        print(f"Startup error for {service.game_name}: {error}", file=sys.stderr)
+        return False
+
+    print(
+        f"{service.game_name} could not start. Restored Hearts of Iron IV "
+        "and restarting."
+    )
+    return True
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -40,18 +143,37 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Do not open a browser automatically when launched as a frozen executable.",
     )
+    parser.add_argument(
+        "--wait-for-pid",
+        type=int,
+        default=None,
+        help=argparse.SUPPRESS,
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     raw_argv = sys.argv[1:] if argv is None else argv
+    script_path = Path(__file__).resolve()
     args = parse_args(raw_argv)
+    if args.wait_for_pid is not None:
+        try:
+            _wait_for_process_exit(args.wait_for_pid)
+        except (OSError, ValueError) as error:
+            print(f"Could not wait for the previous monitor to exit: {error}", file=sys.stderr)
+            return 1
+
     service: LobbyService | None = None
     server: LobbyHTTPServer | None = None
+    restart_requested = False
+    reopen_existing_page = False
+    steam_started = False
+    exit_code = 0
     try:
         auth_service = HostedFriendService.from_environment()
         service = LobbyService()
         service.start()
+        steam_started = True
         server = LobbyHTTPServer((args.host, args.port), service, auth_service)
         url = f"http://{args.host}:{server.server_port}"
         if auth_service is not None:
@@ -66,22 +188,41 @@ def main(argv: list[str] | None = None) -> int:
         if should_open:
             webbrowser.open(url)
         server.serve_forever()
-        return 0
+        restart_requested = server.restart_requested
+        reopen_existing_page = restart_requested
     except KeyboardInterrupt:
         print("\nStopped.")
-        return 0
     except (HostedAuthError, SteamworksError) as error:
-        game_name = service.game_name if service is not None else "Configured game"
-        print(f"Startup error for {game_name}: {error}", file=sys.stderr)
-        return 1
+        if isinstance(error, SteamworksError) and service is not None:
+            restart_requested = _restore_default_after_startup_failure(service, error)
+            if not restart_requested:
+                exit_code = 1
+        else:
+            exit_code = 1
+            game_name = service.game_name if service is not None else "Configured game"
+            print(f"Startup error for {game_name}: {error}", file=sys.stderr)
     except OSError as error:
-        print(f"Server error for {service.game_name}: {error}", file=sys.stderr)
-        return 1
+        if service is not None and not steam_started:
+            restart_requested = _restore_default_after_startup_failure(service, error)
+            if not restart_requested:
+                exit_code = 1
+        else:
+            game_name = service.game_name if service is not None else "Configured game"
+            print(f"Server error for {game_name}: {error}", file=sys.stderr)
+            exit_code = 1
     finally:
         if server is not None:
             server.server_close()
         if service is not None:
             service.close()
+
+    if restart_requested:
+        try:
+            _restart_application(raw_argv, script_path, reopen_existing_page)
+        except OSError as error:
+            print(f"Could not reopen the lobby monitor: {error}", file=sys.stderr)
+            return 1
+    return exit_code
 
 
 if __name__ == "__main__":

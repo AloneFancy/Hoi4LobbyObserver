@@ -172,6 +172,20 @@ Press **Ctrl+C** in the terminal to stop the server.
   only a server identity, the UI explains that no direct address was advertised.
   Steam matchmaking does not guarantee these measurements. Inspection does not
   bypass Steam's access rules, and other members may briefly see your account join.
+  For a host-opt-in Steam relay-route RTT estimate, the host can run this on
+  their signed-in PC while the lobby is active:
+
+  ```powershell
+  python companion.py --share-relay-estimate --lobby-id "<lobby-id>"
+  ```
+
+  This publishes a temporary Steam networking location marker through
+  app-specific Rich Presence to the host's Steam friends. It does not publish an
+  IP address. Friends inspecting that exact lobby may see a relay-route RTT
+  estimate, which is not the game's actual session ping and does not measure
+  packet loss. The marker expires after three minutes and Ctrl+C deactivates it.
+  This command runs only the relay-location sharing mode; it does not also send
+  hosted friend-presence snapshots.
 - Click **Raw Meta** on any lobby row to inspect every raw key/value metadata pair returned by Steamworks.
 
 ## Hosted Steam sign-in with a local companion
@@ -333,10 +347,19 @@ published host Steam ID. Do not assume another title uses HOI4's metadata keys.
 
 ### 2. Change the Steam AppID
 
-Use the target game's actual Steam AppID; do not guess it. Replace the contents
-of `steam_appid.txt` with that numeric AppID. `steam_client.py` reads and
-validates this file at startup; there is no separate AppID constant to change.
-Keep the filename and its existing lookup behavior unchanged.
+While the monitor is running, click the game name in the page title to select
+Hearts of Iron IV, Europa Universalis IV or V, Victoria 3, or Northgard. Choose
+**Other game** to enter a game name and its actual Steam AppID; do not guess the
+AppID. Saving updates `steam_appid.txt` and `game_name.txt` in the active
+configuration directory, automatically restarts the monitor, and reloads the
+current browser page. If Steamworks fails to start a selected non-HOI4 game, the
+monitor restores the Hearts of Iron IV configuration and restarts once; it
+reports an error rather than retrying if Hearts of Iron IV also fails.
+
+The files can also be edited manually: `steam_appid.txt` contains only the
+numeric AppID, while `game_name.txt` contains the displayed game name.
+`steam_client.py` reads and validates both at startup. Keep their filenames and
+existing lookup behavior unchanged.
 
 The signed-in account must own or otherwise have access to the target game for
 Steamworks initialization to succeed. The initialization error reports the

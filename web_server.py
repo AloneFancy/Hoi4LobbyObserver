@@ -51,6 +51,8 @@ def _resolve_static_dir() -> Path:
 
 STATIC_DIR = _resolve_static_dir()
 INDEX_PATH = STATIC_DIR / "index.html"
+DEFAULT_GAME_APP_ID = 394360
+DEFAULT_GAME_NAME = "Hearts of Iron IV"
 
 
 class LobbyService:
@@ -60,9 +62,11 @@ class LobbyService:
         self,
         client_factory: Callable[[], SteamClient] = SteamClient,
         static_index_path: Path = INDEX_PATH,
+        game_config_directory: Path | None = None,
     ) -> None:
         self._client_factory = client_factory
         self._static_index_path = static_index_path
+        self._game_config_directory = game_config_directory
         self._lock = threading.Lock()
         self._requests: queue.Queue[
             tuple[Future[Any], Callable[[SteamClient], Any]] | None
@@ -96,8 +100,53 @@ class LobbyService:
     def start(self) -> None:
         self._worker.start()
         self._ready.wait()
+        if self._game_config_directory is None:
+            self._game_config_directory = Path.cwd()
         if self._startup_error is not None:
             raise self._startup_error
+
+    def save_game_config(self, app_id: int, game_name: str) -> None:
+        if not 0 < app_id <= 0xFFFFFFFF:
+            raise ValueError("AppID must be a positive 32-bit integer.")
+        if not game_name or len(game_name) > 100:
+            raise ValueError("Game name must contain 1 to 100 characters.")
+
+        config_directory = self._game_config_directory or Path.cwd()
+        with self._lock:
+            try:
+                (config_directory / "steam_appid.txt").write_text(
+                    f"{app_id}\n", encoding="ascii"
+                )
+                (config_directory / "game_name.txt").write_text(
+                    f"{game_name}\n", encoding="utf-8"
+                )
+            except (OSError, UnicodeError) as error:
+                raise SteamworksError(
+                    f"Could not save game configuration in {config_directory}: {error}"
+                ) from error
+
+    def reset_to_default_game(self) -> bool:
+        config_directory = self._game_config_directory or Path.cwd()
+        try:
+            current_app_id = int(
+                (config_directory / "steam_appid.txt")
+                .read_text(encoding="ascii")
+                .strip()
+            )
+            current_game_name = (
+                config_directory / "game_name.txt"
+            ).read_text(encoding="utf-8-sig").strip()
+        except (OSError, UnicodeError, ValueError):
+            current_app_id = None
+            current_game_name = ""
+
+        if (
+            current_app_id == DEFAULT_GAME_APP_ID
+            and current_game_name == DEFAULT_GAME_NAME
+        ):
+            return False
+        self.save_game_config(DEFAULT_GAME_APP_ID, DEFAULT_GAME_NAME)
+        return True
 
     def close(self) -> None:
         with self._lock:
@@ -106,7 +155,8 @@ class LobbyService:
             self._closed = True
             inflight = self._inflight
         self._requests.put(None)
-        self._worker.join(timeout=5.0)
+        # Do not relaunch while the worker still owns the Steamworks session.
+        self._worker.join()
         if inflight is not None and not inflight.done():
             inflight.set_exception(SteamworksError("Lobby service is shutting down."))
 
@@ -300,7 +350,20 @@ class LobbyHTTPServer(ThreadingHTTPServer):
     ) -> None:
         self.service = service
         self.auth_service = auth_service
+        self._restart_requested = threading.Event()
+        self._restart_lock = threading.Lock()
         super().__init__(server_address, LobbyRequestHandler)
+
+    @property
+    def restart_requested(self) -> bool:
+        return self._restart_requested.is_set()
+
+    def request_restart(self) -> None:
+        with self._restart_lock:
+            if self._restart_requested.is_set():
+                return
+            self._restart_requested.set()
+        threading.Thread(target=self.shutdown, daemon=True).start()
 
 
 class LobbyRequestHandler(BaseHTTPRequestHandler):
@@ -322,7 +385,14 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
             self._serve_lobbies(force_refresh=force_refresh)
             return
         if parsed.path == "/api/health":
-            self._send_json(HTTPStatus.OK, {"status": "ok"})
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "status": "ok",
+                    "app_id": self.server.service.app_id,
+                    "game_name": self.server.service.game_name,
+                },
+            )
             return
         if parsed.path == "/api/auth/status":
             self._serve_auth_status()
@@ -433,6 +503,18 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/inspect":
             self._serve_inspect()
+            return
+        if parsed.path == "/api/game":
+            if not self._is_local_request():
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {
+                        "status": "error",
+                        "error": "Game settings can only be changed from this PC.",
+                    },
+                )
+                return
+            self._serve_game_config()
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
@@ -728,6 +810,10 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
         body = (
             page.replace("__GAME_NAME__", escape(self.server.service.game_name))
             .replace("__APP_ID__", str(self.server.service.app_id or ""))
+            .replace(
+                "__GAME_NAME_JSON__",
+                json.dumps(self.server.service.game_name).replace("<", "\\u003c"),
+            )
             .encode("utf-8")
         )
         self.send_response(HTTPStatus.OK)
@@ -817,6 +903,79 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
 
     def _serve_inspect(self) -> None:
         self._serve_lobby_action(self.server.service.inspect_lobby, "inspect")
+
+    def _serve_game_config(self) -> None:
+        body = self._read_json_body(4096)
+        if body is None:
+            return
+
+        raw_app_id = body.get("app_id")
+        if isinstance(raw_app_id, bool) or not isinstance(raw_app_id, (str, int)):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "error": "A numeric Steam AppID is required."},
+            )
+            return
+        app_id_text = str(raw_app_id).strip()
+        if not app_id_text.isascii() or not app_id_text.isdecimal():
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "error": "A numeric Steam AppID is required."},
+            )
+            return
+        app_id = int(app_id_text)
+        if not 0 < app_id <= 0xFFFFFFFF:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {
+                    "status": "error",
+                    "error": "Steam AppID must be a positive 32-bit integer.",
+                },
+            )
+            return
+
+        game_name = body.get("game_name")
+        if (
+            not isinstance(game_name, str)
+            or not game_name.strip()
+            or len(game_name.strip()) > 100
+            or any(not character.isprintable() for character in game_name)
+        ):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {
+                    "status": "error",
+                    "error": "Game name must contain 1 to 100 printable characters.",
+                },
+            )
+            return
+        game_name = game_name.strip()
+
+        try:
+            self.server.service.save_game_config(app_id, game_name)
+        except (OSError, SteamworksError, ValueError) as error:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"status": "error", "error": str(error)},
+            )
+            return
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "status": "ok",
+                "app_id": app_id,
+                "game_name": game_name,
+                "restart_required": (
+                    app_id != self.server.service.app_id
+                    or game_name != self.server.service.game_name
+                ),
+            },
+        )
+        if (
+            app_id != self.server.service.app_id
+            or game_name != self.server.service.game_name
+        ):
+            self.server.request_restart()
 
     def _serve_lobby_action(
         self,
