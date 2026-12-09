@@ -42,3 +42,5 @@ Timeouts and Steam errors are returned explicitly and shown in the webpage
 banner. When a previous lobby snapshot exists, it may be retained while the
 error is reported. Hosted sessions and companion snapshots are ephemeral; see
 [Hosted Steam sign-in and friend presence](hosted-friend-presence.md).
+
+[← Back to README](../README.md) 

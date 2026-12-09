@@ -91,3 +91,5 @@ Verify the configuration files, start with Steam signed in to an account with
 game access, refresh the lobby list, inspect raw metadata, check displayed
 fields and owner behavior, and test both Fake Join and the Lobby ID link. A
 successful HOI4 query alone does not establish compatibility with another game.
+
+[← Back to README](../README.md) 

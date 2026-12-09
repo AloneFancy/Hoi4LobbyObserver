@@ -38,3 +38,5 @@ Steamworks SDK terms.
 The release workflow runs on a Windows GitHub Actions runner when a `v*` tag is
 pushed. It removes any local DLL from the release folder before publishing the
 ZIP. See [TODO.md](../TODO.md) for the online deployment roadmap.
+
+[← Back to README](../README.md) 

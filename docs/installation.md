@@ -73,3 +73,5 @@ Available options:
 Press **Ctrl+C** in the terminal to stop the server. See [Using the monitor](using-the-monitor.md)
 for the browser workflow and [Troubleshooting](troubleshooting.md) for common
 startup issues.
+
+[← Back to README](../README.md) 

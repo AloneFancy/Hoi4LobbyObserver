@@ -70,3 +70,5 @@ loss. The marker expires after three minutes and Ctrl+C deactivates it. This
 mode does not send hosted friend-presence snapshots.
 
 For the hosted companion flow, see [Hosted Steam sign-in with a local companion](hosted-friend-presence.md).
+
+[← Back to README](../README.md) 
