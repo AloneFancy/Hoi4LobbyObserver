@@ -8,7 +8,7 @@ Valve's proprietary `steam_api64.dll`.
 
 Download the `hoi4lobby-windows-x64.zip` asset from
 [GitHub Releases](https://github.com/AloneFancy/Hoi4LobbyObserver/releases).
-Extract it, obtain the official 64-bit `steam_api64.dll` from the Steamworks SDK,
+Extract it, obtain the official 64-bit `steam_api64.dll` from [Steamworks SDK](https://partner.steamgames.com/doc/sdk/api),
 and place the DLL beside `hoi4lobby.exe`. The bundle includes
 `steam_appid.txt` and `game_name.txt`.
 

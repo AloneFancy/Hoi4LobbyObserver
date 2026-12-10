@@ -15,7 +15,7 @@ Steamworks to join or open a lobby through Steam.
 
 The local application currently supports **Windows 64-bit**. You need Python
 3.11+ (64-bit), the Steam desktop client signed in to an account with access to
-HOI4, and the official Steamworks `steam_api64.dll`.
+HOI4, and the official Steamworks `steam_api64.dll` from [Steamworks SDK](https://partner.steamgames.com/doc/sdk/api).
 
 Place the DLL beside `main.py`, then run:
 
