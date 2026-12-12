@@ -39,4 +39,9 @@ The release workflow runs on a Windows GitHub Actions runner when a `v*` tag is
 pushed. It removes any local DLL from the release folder before publishing the
 ZIP. See [TODO.md](../TODO.md) for the online deployment roadmap.
 
+In VS Code Copilot Chat, run `/deploy` to prepare a release locally. The command
+checks the current branch and worktree, summarizes changes since the latest
+release tag into the workflow's release description, creates the next local tag,
+and asks for confirmation before pushing `main` and the tag to GitHub.
+
 [← Back to README](../README.md) 
