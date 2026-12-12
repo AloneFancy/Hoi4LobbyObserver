@@ -6,9 +6,11 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import datetime, timezone
 from html import escape
+from html.parser import HTMLParser
 from http.cookies import CookieError, SimpleCookie
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.client import HTTPException
 import ipaddress
 import json
 from pathlib import Path
@@ -17,7 +19,9 @@ import sys
 import threading
 import time
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlparse, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from steam_client import (
     SteamClient,
@@ -53,6 +57,206 @@ STATIC_DIR = _resolve_static_dir()
 INDEX_PATH = STATIC_DIR / "index.html"
 DEFAULT_GAME_APP_ID = 394360
 DEFAULT_GAME_NAME = "Hearts of Iron IV"
+STEAM_PROFILE_HOSTS = frozenset({"steamcommunity.com", "www.steamcommunity.com"})
+MAX_PUBLIC_PROFILE_HTML_BYTES = 2 * 1024 * 1024
+PUBLIC_PROFILE_TIMEOUT_SECONDS = 8
+
+
+class PublicSteamProfileError(RuntimeError):
+    """Raised when a public Steam profile cannot be safely inspected."""
+
+
+class _SteamCommunityRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        request: Request,
+        response: Any,
+        code: int,
+        message: str,
+        headers: Any,
+        new_url: str,
+    ) -> Request | None:
+        try:
+            target = urlparse(new_url)
+        except ValueError as error:
+            raise URLError("Steam Community returned an invalid redirect.") from error
+        if (
+            target.scheme.lower() != "https"
+            or target.hostname not in STEAM_PROFILE_HOSTS
+        ):
+            raise URLError("Steam Community redirected to an unsupported host.")
+        return super().redirect_request(
+            request, response, code, message, headers, new_url
+        )
+
+
+class _SteamJoinGameAnchorParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.join_game_hrefs: list[str] = []
+        self._active_href: str | None = None
+        self._active_text: list[str] = []
+
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        if tag.lower() == "a" and self._active_href is None:
+            attributes = dict(attrs)
+            href = attributes.get("href")
+            if href:
+                self._active_href = href
+                self._active_text = [
+                    attributes.get("aria-label") or "",
+                    attributes.get("title") or "",
+                ]
+
+    def handle_data(self, data: str) -> None:
+        if self._active_href is not None:
+            self._active_text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() != "a" or self._active_href is None:
+            return
+        label = " ".join(self._active_text).casefold()
+        if "join game" in label:
+            self.join_game_hrefs.append(self._active_href)
+        self._active_href = None
+        self._active_text = []
+
+
+def _parse_join_lobby_uri(href: str) -> dict[str, str] | None:
+    if len(href) > 512:
+        return None
+    try:
+        parsed = urlsplit(href)
+    except ValueError:
+        return None
+    if (
+        parsed.scheme.lower() != "steam"
+        or parsed.netloc.lower() != "joinlobby"
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) not in (2, 3):
+        return None
+    if any(not part.isascii() or not part.isdecimal() for part in parts):
+        return None
+    app_id, lobby_id = int(parts[0]), int(parts[1])
+    if not 0 < app_id <= 0xFFFFFFFF or not 0 < lobby_id <= 0xFFFFFFFFFFFFFFFF:
+        return None
+
+    owner_steam_id = ""
+    if len(parts) == 3:
+        owner_value = int(parts[2])
+        if not 0 < owner_value <= 0xFFFFFFFFFFFFFFFF:
+            return None
+        owner_steam_id = str(owner_value)
+
+    join_url = f"steam://joinlobby/{app_id}/{lobby_id}"
+    if owner_steam_id:
+        join_url += f"/{owner_steam_id}"
+    return {
+        "app_id": str(app_id),
+        "lobby_id": str(lobby_id),
+        "owner_steam_id": owner_steam_id,
+        "join_url": join_url,
+    }
+
+
+def _extract_public_join_game_link(
+    html: str, expected_app_id: int
+) -> dict[str, str] | None:
+    parser = _SteamJoinGameAnchorParser()
+    parser.feed(html)
+    parser.close()
+
+    matches: dict[str, dict[str, str]] = {}
+    for href in parser.join_game_hrefs:
+        lobby = _parse_join_lobby_uri(href)
+        if lobby is None or int(lobby["app_id"]) != expected_app_id:
+            continue
+        matches[lobby["join_url"]] = lobby
+
+    if len(matches) > 1:
+        raise PublicSteamProfileError(
+            "The public profile has multiple JOIN GAME links for this game."
+        )
+    return next(iter(matches.values()), None)
+
+
+def fetch_public_profile_join_game(
+    steam_id: int, expected_app_id: int
+) -> dict[str, str] | None:
+    profile_url = f"https://steamcommunity.com/profiles/{steam_id}/"
+    request = Request(profile_url, headers={"Accept": "text/html"})
+    opener = build_opener(_SteamCommunityRedirectHandler())
+    try:
+        with opener.open(
+            request, timeout=PUBLIC_PROFILE_TIMEOUT_SECONDS
+        ) as response:
+            final_url = urlparse(response.geturl())
+            if (
+                final_url.scheme.lower() != "https"
+                or final_url.hostname not in STEAM_PROFILE_HOSTS
+            ):
+                raise PublicSteamProfileError(
+                    "Steam Community redirected to an unsupported host."
+                )
+            content_type = response.headers.get_content_type()
+            if content_type not in ("text/html", "application/xhtml+xml"):
+                raise PublicSteamProfileError(
+                    "Steam Community returned an unexpected profile format."
+                )
+            content_length = response.headers.get("Content-Length", "")
+            if (
+                isinstance(content_length, str)
+                and content_length.isascii()
+                and content_length.isdecimal()
+                and len(content_length) <= 10
+                and int(content_length) > MAX_PUBLIC_PROFILE_HTML_BYTES
+            ):
+                raise PublicSteamProfileError(
+                    "The Steam Community profile page is too large to inspect."
+                )
+            body = response.read(MAX_PUBLIC_PROFILE_HTML_BYTES + 1)
+            if len(body) > MAX_PUBLIC_PROFILE_HTML_BYTES:
+                raise PublicSteamProfileError(
+                    "The Steam Community profile page is too large to inspect."
+                )
+            encoding = response.headers.get_content_charset() or "utf-8"
+    except HTTPError as error:
+        if error.code == HTTPStatus.NOT_FOUND:
+            return None
+        raise PublicSteamProfileError(
+            f"Steam Community returned HTTP {error.code}."
+        ) from error
+    except URLError as error:
+        raise PublicSteamProfileError(
+            f"Could not retrieve the public Steam profile: {error.reason}"
+        ) from error
+    except TimeoutError as error:
+        raise PublicSteamProfileError(
+            "Steam Community did not respond before the profile lookup timed out."
+        ) from error
+    except HTTPException as error:
+        raise PublicSteamProfileError(
+            "Steam Community returned an invalid HTTP response."
+        ) from error
+    except OSError as error:
+        raise PublicSteamProfileError(
+            f"Could not retrieve the public Steam profile: {error}"
+        ) from error
+
+    try:
+        profile_html = body.decode(encoding, errors="replace")
+    except LookupError as error:
+        raise PublicSteamProfileError(
+            "Steam Community returned an unsupported profile encoding."
+        ) from error
+    return _extract_public_join_game_link(profile_html, expected_app_id)
 
 
 class LobbyService:
@@ -509,6 +713,9 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/companion/disconnect":
             self._serve_companion_disconnect()
             return
+        if parsed.path == "/api/steam/profile/join-game":
+            self._serve_public_profile_join_game()
+            return
         if parsed.path == "/api/join":
             self._serve_join()
             return
@@ -891,6 +1098,86 @@ class LobbyRequestHandler(BaseHTTPRequestHandler):
 
         payload["fetched_at"] = datetime.now(timezone.utc).isoformat()
         self._send_json(HTTPStatus.OK, payload)
+
+    def _serve_public_profile_join_game(self) -> None:
+        if not self._is_local_request():
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {
+                    "status": "error",
+                    "error": "Public profile lobby lookup is available only from this PC.",
+                },
+            )
+            return
+
+        body = self._read_json_body(1024)
+        if body is None:
+            return
+        raw_steam_id = body.get("steam_id")
+        if not isinstance(raw_steam_id, (str, int)) or isinstance(raw_steam_id, bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "error": "A numeric SteamID64 is required."},
+            )
+            return
+        steam_id_text = str(raw_steam_id).strip()
+        if (
+            len(steam_id_text) != 17
+            or not steam_id_text.isascii()
+            or not steam_id_text.isdecimal()
+        ):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "error": "Enter a 17-digit SteamID64."},
+            )
+            return
+        steam_id = int(steam_id_text)
+        if not 0 < steam_id <= 0xFFFFFFFFFFFFFFFF:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"status": "error", "error": "The SteamID64 is outside the valid range."},
+            )
+            return
+
+        app_id = self.server.service.app_id
+        if app_id is None or not 0 < app_id <= 0xFFFFFFFF:
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"status": "error", "error": "The configured game AppID is unavailable."},
+            )
+            return
+        try:
+            lobby = fetch_public_profile_join_game(steam_id, app_id)
+        except PublicSteamProfileError as error:
+            self._send_json(
+                HTTPStatus.BAD_GATEWAY,
+                {"status": "error", "error": str(error)},
+            )
+            return
+        if lobby is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {
+                    "status": "not_found",
+                    "error": (
+                        "No public JOIN GAME link for the configured game was found "
+                        "on that profile."
+                    ),
+                },
+            )
+            return
+
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "status": "ok",
+                "steam_id": steam_id_text,
+                "app_id": lobby["app_id"],
+                "lobby_id": lobby["lobby_id"],
+                "owner_steam_id": lobby["owner_steam_id"],
+                "join_url": lobby["join_url"],
+            },
+        )
 
     def _serve_steam_profile(self, steam_id: int) -> None:
         if steam_id <= 0 or steam_id > 0xFFFFFFFFFFFFFFFF:

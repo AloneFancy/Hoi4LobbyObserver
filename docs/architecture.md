@@ -17,7 +17,7 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 | --- | --- |
 | `main.py` | CLI entry point; reads arguments, creates services, starts HTTP serving, and closes resources. |
 | `web_server.py` — `LobbyService` | Owns one `SteamClient`, serializes Steam operations through a dedicated worker queue, shares cached lobby snapshots, and retains short-lived profile results. |
-| `web_server.py` — HTTP server/handler | Serves the API and static UI, validates HTTP inputs, applies local-request restrictions to the local friend endpoint, and delegates operations to services. |
+| `web_server.py` — HTTP server/handler | Serves the API and static UI, validates HTTP inputs, applies local-request restrictions to local presence/profile lookups, and delegates operations to services. |
 | `steam_client.py` — `SteamClient` | Windows `ctypes` boundary for `steam_api64.dll`: initialization/shutdown, callback pumping, lobby and friend queries, profile data, joins, and inspection. |
 | `steam_game.py` | Finds installed Steam libraries, requests graceful closure of supported game processes, and asks Steam to launch the selected installed game during a game switch. |
 | `parser.py` | Converts Steam lobby source data into immutable `LobbyInfo` values and serializable JSON-ready dictionaries. |
@@ -61,6 +61,17 @@ to loopback requests.
 Lobby queries are demand-driven, not a periodic background poller. A query
 timeout or Steamworks error is represented explicitly while retaining a
 previous lobby snapshot when one is available.
+
+### Public profile join link lookup
+
+The local UI can look up a numeric SteamID64 on Steam Community and extract a
+public `JOIN GAME` link for the currently selected AppID. The lookup is served
+only to loopback requests, fetches only the canonical Steam Community profile
+host over HTTPS, and returns a validated `steam://joinlobby` URI and lobby ID.
+It does not use a Steam login, scrape friend presence, retain profile HTML, or
+join the lobby unless the user chooses one of the explicit join actions. A
+missing public link, a link for another AppID, or a Steam Community request
+failure is reported rather than inferred.
 
 Lobby inspection temporarily joins through `SteamClient`, returns the owner and
 member profiles, and then leaves. Host network details are optional: the client

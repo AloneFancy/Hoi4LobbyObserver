@@ -1,8 +1,12 @@
 # Using the monitor
 
 The local app queries Steamworks matchmaking on its dedicated worker thread.
-An unfiltered worldwide query returns up to 50 lobbies; Steam callbacks are
-pumped while the app waits for the result.
+Results are displayed in pages of 50. Steamworks limits each lobby-list search
+to at most 50 results and provides no offset/cursor for fetching later batches,
+so pagination cannot currently expose more than that one search returns.
+Searchable Invisible-type lobbies are included in the unfiltered worldwide
+search. Full lobbies are requested too; private or friends-only lobbies that
+Steam does not expose to lobby-list search cannot be collected.
 
 ## Find and inspect lobbies
 
@@ -25,7 +29,9 @@ account join.
 To inspect an unlisted room, enter its lobby ID under **Inspect a lobby by room
 ID**. Inspection temporarily joins the lobby, reads its metadata and member
 profiles, then leaves. Other members may briefly see your account join; this
-does not bypass Steam's access rules.
+does not bypass Steam's access rules. The currently signed-in Steam account's
+member card is hidden by default; use **Show my Steam profile** to reveal it.
+The player count includes the signed-in account either way.
 
 The host card may show a server IP, port, ping, packet-loss percentage, and
 server Steam ID when Steam or lobby metadata provides them. Ping and packet-loss
@@ -52,6 +58,20 @@ to show friends whose HOI4 presence Steam makes visible, including published
 country/year Rich Presence. If Steam shares a lobby ID, the monitor can request
 that lobby's public metadata without joining it. This local feature does not
 ask for Steam passwords or Steam Guard codes.
+
+## Find a public profile's lobby
+
+Enter a 17-digit SteamID64 under **Find a public lobby by Steam profile**. The
+monitor requests that numeric profile's public Steam Community page and looks
+for its `JOIN GAME` link to the currently selected game. If Steam does not
+publish that button, the profile is unavailable, or the link is for another
+game, no lobby ID is returned. The page is fetched without signing in; the
+lookup is local-only and does not store the profile page.
+
+When a lobby is found, you can copy its ID, use **Join through Steamworks**
+without launching the game, or open the profile's Steam join link to launch the
+game. Joining can expose your Steam account to lobby members, and Steam may
+reject a full, private, or unavailable lobby.
 
 ## Optional host relay-route estimate
 

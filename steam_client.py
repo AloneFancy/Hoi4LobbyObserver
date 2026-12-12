@@ -415,6 +415,10 @@ class SteamClient:
                 None,
                 [ctypes.c_void_p, ctypes.c_int],
             ),
+            "SteamAPI_ISteamMatchmaking_AddRequestLobbyListFilterSlotsAvailable": (
+                None,
+                [ctypes.c_void_p, ctypes.c_int],
+            ),
             "SteamAPI_ISteamMatchmaking_JoinLobby": (
                 ctypes.c_uint64,
                 [ctypes.c_void_p, ctypes.c_uint64],
@@ -563,6 +567,9 @@ class SteamClient:
 
         self._api.SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter(
             self._matchmaking, WORLDWIDE_DISTANCE_FILTER
+        )
+        self._api.SteamAPI_ISteamMatchmaking_AddRequestLobbyListFilterSlotsAvailable(
+            self._matchmaking, 0
         )
         call_handle = self._api.SteamAPI_ISteamMatchmaking_RequestLobbyList(
             self._matchmaking
@@ -1093,6 +1100,13 @@ class SteamClient:
             }
 
         try:
+            local_steam_id = int(
+                self._api.SteamAPI_ISteamUser_GetSteamID(self._user)
+            )
+            if local_steam_id == 0:
+                raise SteamworksError(
+                    "Steam did not provide the signed-in account ID."
+                )
             member_count = self.get_lobby_member_count(lobby_id)
             members: list[dict[str, object]] = []
             host_steam_id = int(self.get_lobby_owner(lobby_id))
@@ -1108,6 +1122,7 @@ class SteamClient:
                     {
                         "steam_id": str(member_id),
                         "is_host": member_id == host_steam_id,
+                        "is_observer": member_id == local_steam_id,
                         **self.get_profile_info(member_id),
                     }
                 )

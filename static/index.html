@@ -542,6 +542,7 @@
     }
 
     .room-inspect-card > strong,
+    .room-inspect-header > strong,
     .friend-presence-header > strong {
       font-size: 0.98rem;
       letter-spacing: 0.005em;
@@ -549,6 +550,14 @@
 
     .room-inspect-card > strong {
       display: block;
+      margin-bottom: 4px;
+    }
+
+    .room-inspect-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
       margin-bottom: 4px;
     }
 
@@ -899,6 +908,12 @@
       box-shadow: var(--shadow-card);
     }
 
+    .lobby-search-limit-note {
+      margin: -8px 0 14px;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
     .search-wrap {
       flex: 1 1 280px;
       display: flex;
@@ -948,6 +963,22 @@
 
     .table-scroll {
       overflow-x: auto;
+    }
+
+    .pagination-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.82rem;
+    }
+
+    .pagination-controls > div {
+      display: flex;
+      gap: 8px;
     }
 
     table {
@@ -1497,23 +1528,67 @@
       <div id="friendLobbiesResult" class="room-inspect-result" role="status" aria-live="polite"></div>
     </section>
 
+    <section class="room-inspect-card" aria-label="Find a public lobby from a Steam profile">
+      <div class="room-inspect-header">
+        <strong>Find a public lobby by Steam profile</strong>
+        <button
+          id="profileJoinGameToggle"
+          class="btn-ghost"
+          type="button"
+          aria-expanded="true"
+          aria-controls="profileJoinGameContent">Collapse</button>
+      </div>
+      <div id="profileJoinGameContent">
+        <form id="profileJoinGameForm" class="room-inspect-form">
+          <input
+            id="profileJoinGameSteamId"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]{17}"
+            maxlength="17"
+            autocomplete="off"
+            aria-label="SteamID64"
+            placeholder="Enter 17-digit SteamID64"
+            required>
+          <button id="profileJoinGameButton" class="btn-primary" type="submit">
+            Find JOIN GAME link
+          </button>
+        </form>
+        <p class="room-inspect-help">
+          Checks the public Steam Community profile for a JOIN GAME link to __GAME_NAME__.
+          No Steam sign-in or profile credentials are requested.
+        </p>
+        <div id="profileJoinGameResult" class="room-inspect-result" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+
     <section class="room-inspect-card" aria-label="Inspect lobby by ID">
-      <strong>Inspect a lobby by room ID</strong>
-      <form id="roomInspectForm" class="room-inspect-form">
-        <input
-          id="roomIdInput"
-          type="text"
-          inputmode="numeric"
-          autocomplete="off"
-          aria-label="Lobby room ID"
-          placeholder="Enter lobby room ID">
-        <button id="roomInspectButton" class="btn-primary" type="submit">Join to inspect</button>
-      </form>
-      <p class="room-inspect-help">
-        This temporarily joins the lobby to read its metadata and members, then leaves.
-        Other members may briefly see your account. Steam access restrictions still apply.
-      </p>
-      <div id="roomInspectResult" class="room-inspect-result" role="status" aria-live="polite"></div>
+      <div class="room-inspect-header">
+        <strong>Inspect a lobby by room ID</strong>
+        <button
+          id="roomInspectToggle"
+          class="btn-ghost"
+          type="button"
+          aria-expanded="true"
+          aria-controls="roomInspectContent">Collapse</button>
+      </div>
+      <div id="roomInspectContent">
+        <form id="roomInspectForm" class="room-inspect-form">
+          <input
+            id="roomIdInput"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            aria-label="Lobby room ID"
+            placeholder="Enter lobby room ID">
+          <button id="roomInspectButton" class="btn-primary" type="submit">Join to inspect</button>
+        </form>
+        <p class="room-inspect-help">
+          This temporarily joins the lobby to read its metadata and members, then leaves.
+          Other members may briefly see your account. Steam access restrictions still apply.
+        </p>
+        <div id="roomInspectResult" class="room-inspect-result" role="status" aria-live="polite"></div>
+      </div>
     </section>
 
     <section class="toolbar" aria-label="Filters">
@@ -1556,6 +1631,10 @@
         </label>
       </div>
     </section>
+    <p class="lobby-search-limit-note">
+      Steam returns at most 50 lobbies per search. Invisible-type lobbies are included when searchable;
+      private and friends-only lobbies are not available through this search.
+    </p>
 
     <main class="table-card">
       <div class="table-scroll">
@@ -1589,6 +1668,13 @@
           </tbody>
         </table>
       </div>
+      <nav id="lobbyPagination" class="pagination-controls" aria-label="Lobby result pages" hidden>
+        <span id="lobbyPaginationSummary" aria-live="polite"></span>
+        <div>
+          <button id="lobbyPreviousPage" class="btn-ghost" type="button">Previous</button>
+          <button id="lobbyNextPage" class="btn-ghost" type="button">Next</button>
+        </div>
+      </nav>
     </main>
       </div>
     </div>
@@ -1596,6 +1682,7 @@
 
   <script>
     const GAME_NAME = __GAME_NAME_JSON__;
+    const LOBBIES_PER_PAGE = 50;
     const GAME_PRESETS = {
       hoi4: { app_id: "394360", game_name: "Hearts of Iron IV" },
       eu4: { app_id: "236850", game_name: "Europa Universalis IV" },
@@ -1739,6 +1826,7 @@
     const initialPlayerBookmarks = loadPlayerBookmarks();
     const state = {
       lobbies: [],
+      currentLobbyPage: 1,
       fetchedAt: null,
       durationMs: 0,
       status: "loading",
@@ -1801,12 +1889,24 @@
       hideEmptyMetaCheckbox: document.getElementById("hideEmptyMetaCheckbox"),
       sortSelect: document.getElementById("sortSelect"),
       lobbyTableBody: document.getElementById("lobbyTableBody"),
+      lobbyPagination: document.getElementById("lobbyPagination"),
+      lobbyPaginationSummary: document.getElementById("lobbyPaginationSummary"),
+      lobbyPreviousPage: document.getElementById("lobbyPreviousPage"),
+      lobbyNextPage: document.getElementById("lobbyNextPage"),
       roomInspectForm: document.getElementById("roomInspectForm"),
       roomIdInput: document.getElementById("roomIdInput"),
       roomInspectButton: document.getElementById("roomInspectButton"),
       roomInspectResult: document.getElementById("roomInspectResult"),
       friendLobbiesButton: document.getElementById("friendLobbiesButton"),
       friendLobbiesResult: document.getElementById("friendLobbiesResult"),
+      profileJoinGameForm: document.getElementById("profileJoinGameForm"),
+      profileJoinGameSteamId: document.getElementById("profileJoinGameSteamId"),
+      profileJoinGameButton: document.getElementById("profileJoinGameButton"),
+      profileJoinGameResult: document.getElementById("profileJoinGameResult"),
+      profileJoinGameToggle: document.getElementById("profileJoinGameToggle"),
+      profileJoinGameContent: document.getElementById("profileJoinGameContent"),
+      roomInspectToggle: document.getElementById("roomInspectToggle"),
+      roomInspectContent: document.getElementById("roomInspectContent"),
       friendAuthControls: document.getElementById("friendAuthControls"),
       friendAuthStatus: document.getElementById("friendAuthStatus"),
       steamLoginLink: document.getElementById("steamLoginLink"),
@@ -2316,6 +2416,89 @@
       }
     }
 
+    function renderProfileJoinGameResult(data) {
+      el.profileJoinGameResult.replaceChildren();
+
+      const summary = document.createElement("div");
+      summary.className = "room-inspect-summary";
+      summary.textContent = `Public JOIN GAME link found for SteamID64 ${data.steam_id}.`;
+
+      const lobbyId = document.createElement("div");
+      lobbyId.className = "friend-presence-details";
+      lobbyId.textContent = `Lobby ID: ${data.lobby_id}`;
+
+      const actions = document.createElement("div");
+      actions.className = "friend-auth-controls";
+
+      const copyButton = document.createElement("button");
+      copyButton.className = "btn-ghost";
+      copyButton.type = "button";
+      copyButton.textContent = "Copy lobby ID";
+      copyButton.addEventListener("click", async () => {
+        try {
+          if (!navigator.clipboard || !navigator.clipboard.writeText) {
+            throw new Error("Clipboard access is unavailable in this browser.");
+          }
+          await navigator.clipboard.writeText(data.lobby_id);
+          copyButton.textContent = "Copied";
+        } catch (error) {
+          copyButton.textContent = "Copy failed";
+          copyButton.title = error.message || "Could not copy the lobby ID.";
+        }
+      });
+
+      const joinButton = document.createElement("button");
+      joinButton.className = "btn-ghost";
+      joinButton.type = "button";
+      joinButton.textContent = "Join through Steamworks";
+      joinButton.title = "Join without launching the game; lobby members may see your account.";
+      joinButton.addEventListener("click", () => joinLobby(data.lobby_id));
+
+      const openGameLink = makeJoinLobbyLink(
+        data.lobby_id,
+        data.owner_steam_id
+      );
+      if (openGameLink) {
+        openGameLink.className = "btn-primary";
+        openGameLink.textContent = "Open game and join";
+        actions.append(copyButton, joinButton, openGameLink);
+      } else {
+        actions.append(copyButton, joinButton);
+      }
+
+      el.profileJoinGameResult.append(summary, lobbyId, actions);
+    }
+
+    async function lookupProfileJoinGame(event) {
+      event.preventDefault();
+      const steamId = el.profileJoinGameSteamId.value.trim();
+      if (!/^\d{17}$/.test(steamId)) {
+        el.profileJoinGameResult.textContent = "Enter a valid 17-digit SteamID64.";
+        return;
+      }
+
+      el.profileJoinGameResult.textContent = "Checking the public Steam profile...";
+      el.profileJoinGameButton.disabled = true;
+      try {
+        const response = await fetch("/api/steam/profile/join-game", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ steam_id: steamId }),
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || `Steam profile lookup failed (${response.status}).`);
+        }
+        renderProfileJoinGameResult(data);
+      } catch (error) {
+        el.profileJoinGameResult.textContent = error.message
+          || "Could not check the public Steam profile.";
+      } finally {
+        el.profileJoinGameButton.disabled = false;
+      }
+    }
+
     function renderSummary(filtered) {
       el.statusBadge.className = "badge";
       if (state.status === "ok") {
@@ -2356,6 +2539,17 @@
       renderSummary(filtered);
       el.lobbyTableBody.replaceChildren();
 
+      const pageCount = Math.max(1, Math.ceil(filtered.length / LOBBIES_PER_PAGE));
+      state.currentLobbyPage = Math.min(state.currentLobbyPage, pageCount);
+      const firstIndex = (state.currentLobbyPage - 1) * LOBBIES_PER_PAGE;
+      const visibleLobbies = filtered.slice(firstIndex, firstIndex + LOBBIES_PER_PAGE);
+      el.lobbyPagination.hidden = pageCount <= 1;
+      el.lobbyPaginationSummary.textContent = filtered.length === 0
+        ? "No matching lobbies"
+        : `Showing ${firstIndex + 1}–${firstIndex + visibleLobbies.length} of ${filtered.length} · Page ${state.currentLobbyPage} of ${pageCount}`;
+      el.lobbyPreviousPage.disabled = state.currentLobbyPage <= 1;
+      el.lobbyNextPage.disabled = state.currentLobbyPage >= pageCount;
+
       if (filtered.length === 0) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
@@ -2369,7 +2563,7 @@
         return;
       }
 
-      for (const lobby of filtered) {
+      for (const lobby of visibleLobbies) {
         const meta = lobby.metadata || {};
         const row = document.createElement("tr");
         row.className = "lobby-row";
@@ -2656,11 +2850,17 @@
         if (right.steam_id === data.host_steam_id) return 1;
         return 0;
       });
+      let observerCard = null;
       for (const member of inspectedMembers) {
         const card = document.createElement("div");
         card.className = "room-inspect-member";
         const isHost = member.steam_id === data.host_steam_id || member.is_host === true;
+        const isObserver = member.is_observer === true;
         if (isHost) card.classList.add("is-host");
+        if (isObserver) {
+          card.hidden = true;
+          observerCard = card;
+        }
         const avatar = document.createElement("canvas");
         avatar.width = 64;
         avatar.height = 64;
@@ -2754,6 +2954,29 @@
         updateBookmarkHighlight();
         card.append(avatar, memberMain);
         members.appendChild(card);
+      }
+      if (observerCard) {
+        const observerToggle = document.createElement("button");
+        observerToggle.className = "btn-ghost";
+        observerToggle.type = "button";
+        observerToggle.textContent = "Show my Steam profile";
+        observerToggle.setAttribute("aria-expanded", "false");
+        observerToggle.setAttribute("aria-controls", "inspectedLobbyObserverCard");
+        observerCard.id = "inspectedLobbyObserverCard";
+        observerToggle.addEventListener("click", () => {
+          observerCard.hidden = !observerCard.hidden;
+          observerToggle.textContent = observerCard.hidden
+            ? "Show my Steam profile"
+            : "Hide my Steam profile";
+          observerToggle.setAttribute("aria-expanded", String(!observerCard.hidden));
+        });
+        el.roomInspectResult.appendChild(observerToggle);
+      }
+      if (inspectedMembers.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = "No other lobby members to show.";
+        members.appendChild(empty);
       }
       el.roomInspectResult.appendChild(members);
 
@@ -3327,12 +3550,35 @@
 
     el.refreshBtn.addEventListener("click", () => fetchLobbies(true));
     el.autoRefreshSelect.addEventListener("change", resetCountdown);
-    el.searchInput.addEventListener("input", renderTable);
-    el.statusFilter.addEventListener("change", renderTable);
-    el.accessFilter.addEventListener("change", renderTable);
-    el.hasSlotsCheckbox.addEventListener("change", renderTable);
-    el.hideEmptyMetaCheckbox.addEventListener("change", renderTable);
-    el.sortSelect.addEventListener("change", renderTable);
+    el.profileJoinGameForm.addEventListener("submit", lookupProfileJoinGame);
+    const connectCollapseToggle = (button, content) => {
+      button.addEventListener("click", () => {
+        const expanded = button.getAttribute("aria-expanded") !== "true";
+        content.hidden = !expanded;
+        button.textContent = expanded ? "Collapse" : "Expand";
+        button.setAttribute("aria-expanded", String(expanded));
+      });
+    };
+    connectCollapseToggle(el.profileJoinGameToggle, el.profileJoinGameContent);
+    connectCollapseToggle(el.roomInspectToggle, el.roomInspectContent);
+    const resetPaginationAndRender = () => {
+      state.currentLobbyPage = 1;
+      renderTable();
+    };
+    el.lobbyPreviousPage.addEventListener("click", () => {
+      state.currentLobbyPage -= 1;
+      renderTable();
+    });
+    el.lobbyNextPage.addEventListener("click", () => {
+      state.currentLobbyPage += 1;
+      renderTable();
+    });
+    el.searchInput.addEventListener("input", resetPaginationAndRender);
+    el.statusFilter.addEventListener("change", resetPaginationAndRender);
+    el.accessFilter.addEventListener("change", resetPaginationAndRender);
+    el.hasSlotsCheckbox.addEventListener("change", resetPaginationAndRender);
+    el.hideEmptyMetaCheckbox.addEventListener("change", resetPaginationAndRender);
+    el.sortSelect.addEventListener("change", resetPaginationAndRender);
 
     resetCountdown();
     startCountdownTimer();

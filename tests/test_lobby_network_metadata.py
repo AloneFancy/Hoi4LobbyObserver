@@ -24,6 +24,42 @@ from web_server import LobbyHTTPServer, LobbyService
 
 
 class LobbyNetworkMetadataTests(unittest.TestCase):
+    def test_inspection_marks_signed_in_account_in_member_profiles(self) -> None:
+        local_steam_id = 76561198000000001
+        other_steam_id = 76561198000000002
+        member_ids = iter((local_steam_id, other_steam_id))
+        client = SteamClient.__new__(SteamClient)
+        client._user = object()
+        client._matchmaking = object()
+        client._api = SimpleNamespace(
+            SteamAPI_ISteamUser_GetSteamID=lambda _user: local_steam_id,
+            SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex=lambda *_args: next(
+                member_ids
+            ),
+            SteamAPI_ISteamMatchmaking_LeaveLobby=Mock(),
+        )
+        client.join_lobby = Mock(return_value=(True, "Joined"))
+        client.get_lobby_member_count = Mock(return_value=2)
+        client.get_lobby_owner = Mock(return_value=other_steam_id)
+        client.get_profile_info = Mock(
+            return_value={"name": "Other member", "avatar_rgba": ""}
+        )
+        client.get_lobby_data_count = Mock(return_value=0)
+        client.get_lobby_game_server = Mock(return_value={})
+        client._read_host_network = lambda _metadata, _server: {}
+        client.estimate_host_relay_ping = Mock(return_value={})
+        client.get_lobby_member_limit = Mock(return_value=8)
+
+        result = client.inspect_lobby(123)
+
+        self.assertEqual(
+            [member["steam_id"] for member in result["members"]],
+            [str(local_steam_id), str(other_steam_id)],
+        )
+        self.assertTrue(result["members"][0]["is_observer"])
+        self.assertFalse(result["members"][1]["is_observer"])
+        self.assertEqual(client.get_profile_info.call_count, 2)
+
     def test_inherited_steam_app_id_is_cleared(self) -> None:
         with patch.dict(os.environ, {"SteamAppId": "394360"}):
             SteamClient._clear_inherited_steam_app_id()
