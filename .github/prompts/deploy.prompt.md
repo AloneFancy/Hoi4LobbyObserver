@@ -38,9 +38,8 @@ publish anything until the user explicitly confirms at the end.
    Do not include secrets, raw commit logs, or internal implementation detail
    in the public highlights.
 3. Commit only `.github/workflows/release-standalone.yml` with a descriptive
-   release-notes commit message and this trailer:
+   release-notes commit message, and NO co author at all, just a single author.
 
-   `Co-authored-by: Copilot`
 
    If the edit, review, or commit fails, stop without creating a tag.
 4. Verify the commit changed only `.github/workflows/release-standalone.yml`
