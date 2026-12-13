@@ -29,11 +29,27 @@ publish anything until the user explicitly confirms at the end.
 
 ## Prepare the release locally
 
-1. Edit only the `body` in `.github/workflows/release-standalone.yml`. Add a
-   `Highlights:` section with a few concise bullets describing the verified
-   changes since the latest release tag. Keep the existing Windows x64 ZIP
-   statement and the `steam_api64.dll`/README setup instructions intact.
-   Preserve the workflow's build, packaging, permissions, and release settings.
+1. Edit only the `body` in `.github/workflows/release-standalone.yml`. Keep
+   this release-description format:
+
+   ```markdown
+   Windows x64 standalone ZIP.
+
+   `steam_api64.dll` is not included. Obtain it from the official Steamworks SDK and place it beside `hoi4lobby.exe`; see the README for setup details.
+
+   **Full Changelog**:
+   [https://github.com/AloneFancy/Hoi4LobbyObserver/compare/<previous-tag>...<next-tag>](https://github.com/AloneFancy/Hoi4LobbyObserver/compare/<previous-tag>...<next-tag>)
+
+   - <concise user-facing change>
+   - <concise user-facing change>
+   ```
+
+   Replace `<previous-tag>` with the latest release tag and `<next-tag>` with
+   the computed tag. Put the verified, concise user-facing change bullets
+   immediately below the Full Changelog link; do not add a `Highlights:` heading
+   or place bullets above the link. Preserve the ZIP and Steamworks DLL/setup
+   details exactly. Preserve the workflow's build, packaging, permissions, and
+   release settings.
 2. Review the resulting diff and ensure it changes only that release body.
    Do not include secrets, raw commit logs, or internal implementation detail
    in the public highlights.
