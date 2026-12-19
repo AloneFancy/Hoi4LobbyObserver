@@ -1,4 +1,4 @@
-"""Minimal ctypes wrapper for Steamworks matchmaking on 64-bit Windows."""
+"""Minimal ctypes wrapper for Steamworks matchmaking on Windows and macOS."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ import ctypes
 import base64
 import ipaddress
 import os
+import re
 import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -92,6 +94,72 @@ def _format_game_server_ip(value: int) -> str:
     return "" if address.is_unspecified else str(address)
 
 
+def _ping_advertised_host(address: str) -> dict[str, object]:
+    """Send one ICMP echo to an advertised IPv4 address and report its RTT."""
+    result: dict[str, object] = {
+        "direct_ping_ms": None,
+        "direct_ping_status": "no_address",
+    }
+    if not address:
+        return result
+    try:
+        target = str(ipaddress.IPv4Address(address))
+    except ipaddress.AddressValueError:
+        result["direct_ping_status"] = "invalid_address"
+        return result
+
+    if os.name == "nt":
+        command = ["ping", "-n", "1", "-w", "1200", target]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    elif sys.platform == "darwin":
+        # macOS ping measures -W in milliseconds; Linux measures it in seconds.
+        command = ["ping", "-c", "1", "-W", "1200", target]
+        creationflags = 0
+    else:
+        command = ["ping", "-c", "1", "-W", "1", target]
+        creationflags = 0
+    try:
+        response = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=2.5,
+            check=False,
+            creationflags=creationflags,
+        )
+    except FileNotFoundError:
+        result["direct_ping_status"] = "utility_unavailable"
+        return result
+    except subprocess.TimeoutExpired:
+        result["direct_ping_status"] = "no_reply"
+        return result
+    except OSError:
+        result["direct_ping_status"] = "error"
+        return result
+
+    if response.returncode != 0:
+        result["direct_ping_status"] = "no_reply"
+        return result
+
+    output = f"{response.stdout}\n{response.stderr}"
+    match = re.search(
+        r"\btime\s*([=<])\s*(\d+(?:[.,]\d+)?)\s*ms\b",
+        output,
+        re.IGNORECASE,
+    )
+    if match is None:
+        result["direct_ping_status"] = "reply_rtt_unavailable"
+        return result
+
+    milliseconds = float(match.group(2).replace(",", "."))
+    if match.group(1) == "<":
+        milliseconds = min(milliseconds, 0.5)
+    result["direct_ping_ms"] = int(round(milliseconds))
+    result["direct_ping_status"] = "reply"
+    return result
+
+
 class _LobbyMatchListResult(ctypes.Structure):
     _fields_ = [("lobbies_matching", ctypes.c_uint32)]
 
@@ -123,8 +191,14 @@ class SteamClient:
         os.environ.pop("SteamAppId", None)
 
     def __init__(self, timeout_seconds: float = 30.0) -> None:
-        if sys.platform != "win32":
-            raise SteamworksError("This Steamworks ctypes wrapper is for Windows only.")
+        if sys.platform == "win32":
+            self._runtime_filename = "steam_api64.dll"
+        elif sys.platform == "darwin":
+            self._runtime_filename = "libsteam_api.dylib"
+        else:
+            raise SteamworksError(
+                "The Steamworks ctypes wrapper supports Windows and macOS only."
+            )
 
         search_dirs: list[Path] = [Path.cwd()]
         if getattr(sys, "frozen", False):
@@ -174,28 +248,33 @@ class SteamClient:
             raise SteamworksError(f"{game_name_path} must contain the game name.")
         self.game_name = game_name
 
-        dll_dirs: list[Path] = []
+        runtime_dirs: list[Path] = []
         if getattr(sys, "frozen", False):
-            dll_dirs.append(Path(sys.executable).resolve().parent)
-        dll_dirs.append(Path(__file__).resolve().parent)
-        dll_dirs.append(Path.cwd())
+            runtime_dirs.append(Path(sys.executable).resolve().parent)
+        runtime_dirs.append(Path(__file__).resolve().parent)
+        runtime_dirs.append(Path.cwd())
         if meipass:
-            dll_dirs.append(Path(meipass))
+            runtime_dirs.append(Path(meipass))
 
-        dll_path = next(
-            (d / "steam_api64.dll" for d in dll_dirs if (d / "steam_api64.dll").is_file()),
+        runtime_path = next(
+            (
+                d / self._runtime_filename
+                for d in runtime_dirs
+                if (d / self._runtime_filename).is_file()
+            ),
             None,
         )
-        if dll_path is None:
-            expected = dll_dirs[0] / "steam_api64.dll"
+        if runtime_path is None:
+            expected = runtime_dirs[0] / self._runtime_filename
             raise SteamworksError(
-                f"Missing {expected}. Copy steam_api64.dll beside the application."
+                f"Missing {expected}. Copy {self._runtime_filename} beside "
+                "the application."
             )
 
         try:
-            self._api = ctypes.CDLL(str(dll_path))
+            self._api = ctypes.CDLL(str(runtime_path))
         except OSError as error:
-            raise SteamworksError(f"Could not load {dll_path}: {error}") from error
+            raise SteamworksError(f"Could not load {runtime_path}: {error}") from error
 
         self._timeout_seconds = timeout_seconds
         self._initialized = False
@@ -203,8 +282,8 @@ class SteamClient:
             self._configure_functions()
         except AttributeError as error:
             raise SteamworksError(
-                f"{dll_path} does not export the expected Steamworks API symbols: {error}. "
-                "Use an unmodified 64-bit Steamworks SDK steam_api64.dll."
+                f"{runtime_path} does not export the expected Steamworks API symbols: {error}. "
+                f"Use an unmodified Steamworks SDK {self._runtime_filename}."
             ) from error
 
     def _resolve_first_export(self, *names: str):
@@ -212,7 +291,7 @@ class SteamClient:
             if hasattr(self._api, name):
                 return getattr(self._api, name)
         raise SteamworksError(
-            f"steam_api64.dll does not export any of: {', '.join(names)}."
+            f"{self._runtime_filename} does not export any of: {', '.join(names)}."
         )
 
     def _configure_functions(self) -> None:
@@ -227,7 +306,8 @@ class SteamClient:
             api.SteamAPI_Init.restype = ctypes.c_bool
         if not self._has_init_flat and not self._has_init:
             raise SteamworksError(
-                "steam_api64.dll exports neither SteamAPI_InitFlat nor SteamAPI_Init."
+                f"{self._runtime_filename} exports neither SteamAPI_InitFlat "
+                "nor SteamAPI_Init."
             )
         api.SteamAPI_Shutdown.argtypes = []
         api.SteamAPI_Shutdown.restype = None
@@ -1149,10 +1229,7 @@ class SteamClient:
                 (member for member in members if member["is_host"]),
                 None,
             )
-            if host is not None:
-                host.update(host_network)
-
-            return {
+            inspection = {
                 "status": "ok",
                 "lobby_id": str(lobby_id),
                 "message": "Lobby inspected; you have left the lobby.",
@@ -1168,6 +1245,15 @@ class SteamClient:
             self._api.SteamAPI_ISteamMatchmaking_LeaveLobby(
                 self._matchmaking, lobby_id
             )
+
+        host_network.update(
+            _ping_advertised_host(str(host_network.get("ip_address") or ""))
+        )
+        if host is not None:
+            host.update(host_network)
+        inspection["host"] = host
+        inspection["host_network"] = host_network
+        return inspection
 
     def get_lobby_game_server(self, lobby_id: int) -> dict[str, object]:
         function = getattr(

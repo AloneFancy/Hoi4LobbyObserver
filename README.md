@@ -13,14 +13,22 @@ Steamworks to join or open a lobby through Steam.
 
 ## Quick start
 
-The local application currently supports **Windows 64-bit**. You need Python
-3.11+ (64-bit), the Steam desktop client signed in to an account with access to
-HOI4, and the official Steamworks `steam_api64.dll` from [Steamworks SDK](https://partner.steamgames.com/doc/sdk/api).
+The local application supports **Windows 64-bit and macOS (Intel and Apple
+silicon)**. You need Python 3.11+ (64-bit), the Steam desktop client signed in
+to an account with access to HOI4, and the official Steamworks runtime for your
+platform from [Steamworks SDK](https://partner.steamgames.com/doc/sdk/api):
+`steam_api64.dll` on Windows or `libsteam_api.dylib` on macOS.
 
-Place the DLL beside `main.py`, then run:
+Place the runtime beside `main.py`, then run:
 
 ```powershell
 python main.py --open
+```
+
+On macOS, run from Terminal:
+
+```sh
+python3 main.py --open
 ```
 
 By default, the monitor uses `http://127.0.0.1:8000`. If port 8000 is occupied,
@@ -84,9 +92,10 @@ inspection details, and privacy notes.
 | Guide | What it covers |
 | --- | --- |
 | [Installation and local setup](docs/installation.md) | Requirements, Steamworks runtime setup, running from source, and command-line options |
-| [Standalone builds](docs/standalone-build.md) | Windows bundle, release downloads, and build instructions |
+| [Standalone builds](docs/standalone-build.md) | Windows and macOS bundles, release downloads, and build instructions |
 | [Using the monitor](docs/using-the-monitor.md) | Filters, bookmarks, inspecting/joining lobbies, and relay estimates |
 | [Hosted friend presence](docs/hosted-friend-presence.md) | Steam OpenID, companion pairing, deployment, and data boundaries |
+| [HOI4 client connections and savegame access](docs/hoi4-client-network-and-saves.md) | Steam lobby flow, multiplayer networking boundaries, Steam Cloud, and authorized save sharing |
 | [Troubleshooting](docs/troubleshooting.md) | Common startup, Steamworks, and lobby-query issues |
 | [HTTP API](docs/api.md) | Local and hosted endpoints |
 | [Adapting to another game](docs/adapting-to-another-game.md) | Compatibility checks and game-specific changes |

@@ -1,13 +1,16 @@
 # Installation and local setup
 
-The local lobby collector currently supports **Windows 64-bit**.
+The local lobby collector supports **Windows 64-bit and macOS** on Intel and
+Apple silicon.
 
 ## Requirements
 
-- Windows 64-bit and 64-bit Python 3.11 or newer, if running from source.
+- Windows 64-bit or macOS, with 64-bit Python 3.11 or newer when running from
+  source.
 - The Steam desktop client, running and signed in to an account with access to
   Hearts of Iron IV (AppID `394360`).
-- The official 64-bit Steamworks runtime, `steam_api64.dll`.
+- The official Steamworks runtime for your platform: `steam_api64.dll` on
+  Windows or `libsteam_api.dylib` on macOS.
 
 The application runtime uses Python's standard library; it does not require a
 third-party Python Steamworks wrapper.
@@ -16,47 +19,57 @@ third-party Python Steamworks wrapper.
 
 Download the [Steamworks SDK](https://partner.steamgames.com/doc/sdk/api) from
 Valve's official site. Access may require a Steamworks partner account. In the
-SDK, locate:
+SDK, locate the runtime for your platform:
 
 ```text
 steamworks_sdk_<version>\sdk\redistributable_bin\win64\steam_api64.dll
+steamworks_sdk_<version>/sdk/redistributable_bin/osx/libsteam_api.dylib
 ```
 
-Place `steam_api64.dll` beside `main.py` when running from source. Use only the
-unmodified 64-bit runtime from the official SDK or a Steam-verified game
-installation. Do not use third-party or modified DLLs. The DLL is proprietary
-to Valve; do not commit or redistribute it without permission.
+Place the matching runtime beside `main.py` when running from source. On
+macOS, `libsteam_api.dylib` supports both x64 and arm64. Use only the unmodified
+runtime from the official SDK or a Steam-verified game installation. Do not use
+third-party or modified files. The runtimes are proprietary to Valve; do not
+commit or redistribute them without permission.
 
 The Steam client must be running and signed in. The account must have access to
 AppID `394360`; the runtime communicates with the local Steam client and does
-not authenticate to Steam independently. The project has been tested with
-Steamworks SDK 1.65 and retains fallbacks for older API exports.
+not authenticate to Steam independently. The Windows runtime path has been
+tested with Steamworks SDK 1.65 and retains fallbacks for older API exports.
+The macOS path loads Valve's universal x64/arm64 dylib.
 
-To check the DLL's signature in PowerShell:
+To check the Windows DLL's signature in PowerShell:
 
 ```powershell
 Get-AuthenticodeSignature .\steam_api64.dll | Format-List Status, SignerCertificate
 ```
 
-`steam_api64.dll` is 64-bit and must match the architecture of Python.
+`steam_api64.dll` is 64-bit and must match the architecture of Python. The
+official macOS `libsteam_api.dylib` supports both Intel and Apple silicon.
 
 ## Run from source
 
-Open PowerShell in the project directory. Verify the app configuration:
+Open a terminal in the project directory. Verify the app configuration:
 
-```powershell
-Get-Content steam_appid.txt
-Get-Content game_name.txt
+```sh
+cat steam_appid.txt
+cat game_name.txt
 ```
 
 For the default HOI4 configuration, these files should contain `394360` and
 `Hearts of Iron IV`, respectively. Keep their filenames and place them beside
 the application configuration directory.
 
-Start the monitor:
+Start the monitor on Windows:
 
 ```powershell
 python main.py --open
+```
+
+On macOS, run it from Terminal:
+
+```sh
+python3 main.py --open
 ```
 
 Without `--open`, open the printed URL in a browser. The default address is
@@ -70,8 +83,10 @@ Available options:
 - `--open` — open the monitor in the default browser on startup.
 - `--no-open` — suppress automatic browser opening in the standalone app.
 
-Press **Ctrl+C** in the terminal to stop the server. See [Using the monitor](using-the-monitor.md)
+Press **Ctrl+C** in the terminal to stop the server. Game switching asks Steam
+to launch the selected game on macOS, but it does not automatically close a
+game that is already running. See [Using the monitor](using-the-monitor.md)
 for the browser workflow and [Troubleshooting](troubleshooting.md) for common
 startup issues.
 
-[← Back to README](../README.md) 
+[← Back to README](../README.md)

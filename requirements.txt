@@ -1,1 +1,2 @@
-# Uses only the Python standard library. Place steam_api64.dll beside these files.
+# Uses only the Python standard library. Place the official platform Steamworks
+# runtime beside these files: steam_api64.dll (Windows) or libsteam_api.dylib (macOS).
