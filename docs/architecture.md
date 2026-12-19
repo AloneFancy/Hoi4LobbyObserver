@@ -2,10 +2,11 @@
 
 ## Purpose and current shape
 
-This is a Windows-first, single-process Python application that queries
+This is a cross-platform, single-process Python application that queries
 Steamworks matchmaking through the locally installed Steam client and serves a
-static browser UI over HTTP. It also has an optional hosted Steam OpenID and
-local companion flow for visitor-owned friend presence.
+static browser UI over HTTP. Its local collector supports Windows and macOS.
+It also has an optional hosted Steam OpenID and local companion flow for
+visitor-owned friend presence.
 
 The application is intentionally small and dependency-free at runtime. It is
 not currently a horizontally scaled web service: lobby snapshots, profile cache,
@@ -18,14 +19,14 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 | `main.py` | CLI entry point; reads arguments, creates services, starts HTTP serving, and closes resources. |
 | `web_server.py` — `LobbyService` | Owns one `SteamClient`, serializes Steam operations through a dedicated worker queue, shares cached lobby snapshots, and retains short-lived profile results. |
 | `web_server.py` — HTTP server/handler | Serves the API and static UI, validates HTTP inputs, applies local-request restrictions to local presence/profile lookups, and delegates operations to services. |
-| `steam_client.py` — `SteamClient` | Windows `ctypes` boundary for `steam_api64.dll`: initialization/shutdown, callback pumping, lobby and friend queries, profile data, joins, and inspection. |
-| `steam_game.py` | Finds installed Steam libraries, requests graceful closure of supported game processes, and asks Steam to launch the selected installed game during a game switch. |
+| `steam_client.py` — `SteamClient` | Windows/macOS `ctypes` boundary for the platform Steamworks runtime (`steam_api64.dll` or `libsteam_api.dylib`): initialization/shutdown, callback pumping, lobby and friend queries, profile data, joins, and inspection. |
+| `steam_game.py` | Finds installed Steam libraries, requests graceful closure of supported Windows game processes, and asks Steam to launch the selected installed game during a game switch. On macOS, Steam launches through its `steam://run/` URL handler and running games remain open. |
 | `parser.py` | Converts Steam lobby source data into immutable `LobbyInfo` values and serializable JSON-ready dictionaries. |
 | `web_auth.py` — `HostedFriendService` | Optional OpenID verification, signed in-memory sessions, CSRF checks, expiring one-use pairing, and private companion snapshot relay/sanitization. |
 | `companion.py` | Runs beside the visitor's Steam client; reads visible friend presence for the paired web session or, in explicit host mode, publishes a temporary Steam relay-location marker for friends. |
 | `static/index.html` | Browser UI, client-side filtering/rendering, and per-browser player bookmarks. It talks to the HTTP API and does not call Steamworks itself. |
 | `steam_appid.txt`, `game_name.txt` | Runtime game configuration. `steam_client.py` reads these next to the selected application/config directory; the local-only game picker updates them and restarts the monitor. |
-| `build_standalone.ps1`, `*.spec` | Build and packaging configuration for the Windows standalone applications. |
+| `build_standalone.ps1`, `build_standalone.sh`, `*.spec` | Build and packaging configuration for the Windows and macOS standalone applications. |
 
 ## Main runtime flows
 
@@ -82,6 +83,19 @@ measurements, so the browser reports that they were not published rather than
 inventing values. When Steam supplies only a server identity and no address, the
 browser distinguishes that from a parser failure and reports that no direct
 address was advertised.
+
+After leaving the lobby, inspection sends one ICMP echo to the advertised IPv4
+address when available. The result is returned as `direct_ping_ms` and
+`direct_ping_status`; it is a reachability check, not HOI4 session latency or a
+probe of the advertised server port. ICMP may be blocked independently of the
+game connection.
+
+The room-ID panel also offers **Connect in HOI4**, which opens Steam's
+`steam://joinlobby/<AppID>/<LobbyID>` handoff. Steam can deliver the join request
+to an already-running game or launch it with the lobby ID. This is a separate
+user action from inspection and does not use the monitor's Steamworks lobby
+worker. Active HOI4 transport RTT is not yet returned by the dashboard; it needs
+a validated observer for the game session after connection.
 
 An opted-in host can run `companion.py --share-relay-estimate --lobby-id ...`.
 The companion publishes a serialized Steam ping-location marker in
@@ -154,8 +168,9 @@ category or evaluate unbookmarked players.
   a correctly configured reverse proxy; do not expose the development server
   directly as a production service. Hosted mode does not change the local
   Steamworks requirement for the lobby collector.
-- **Third-party runtime:** `steam_api64.dll` is proprietary Valve software;
-  do not add it to source control or redistribute it without permission.
+- **Third-party runtime:** `steam_api64.dll` and `libsteam_api.dylib` are
+  proprietary Valve software; do not add them to source control or redistribute
+  them without permission.
 
 ## Testing and packaging
 
@@ -168,9 +183,10 @@ python -m unittest discover -s tests -v
 ```
 
 The project targets Python 3.11+ and has no runtime package dependencies.
-Standalone Windows packaging is configured by `build_standalone.ps1` and the
-PyInstaller spec files. Packaging must continue to exclude the proprietary
-Steamworks DLL; users supply the official DLL locally.
+Standalone packaging is configured by `build_standalone.ps1`,
+`build_standalone.sh`, and the PyInstaller spec files. Release packaging
+excludes the proprietary Steamworks runtime; users supply the official runtime
+for their platform locally.
 
 ## Change-impact checklist
 
@@ -186,11 +202,12 @@ Before changing a flow, identify its owner and downstream consumers:
 4. For Steamworks changes, verify ABI signatures and callback behavior, keep
    calls serialized on the worker, and test logic with fakes where possible.
 5. For configuration or packaging changes, check source and frozen-app lookup
-   behavior, both executables, setup docs, and the DLL redistribution boundary.
+   behavior, monitor and companion builds, setup docs, and the Steamworks runtime
+   redistribution boundary.
 
 Keep the current architecture until a concrete requirement justifies a
 migration. In particular, do not introduce a database, cache service, async web
 framework, or polling daemon as incidental cleanup; each changes deployment,
 failure, or lifecycle behavior and needs an explicit design decision.
 
-[← Back to README](../README.md) 
+[← Back to README](../README.md)

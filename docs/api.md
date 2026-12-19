@@ -14,7 +14,16 @@ Steamworks directly.
   `{"lobby_id":"<Steam lobby ID>"}` as JSON. This does not launch the game.
 - `POST /api/inspect` — temporarily joins a lobby, returns metadata and member
   profiles, then leaves. Send `{"lobby_id":"<Steam lobby ID>"}` as JSON. Steam
-  access rules still apply.
+  access rules still apply. The optional `host_network` object includes
+  `direct_ping_ms` and `direct_ping_status` for one ICMP echo to an advertised
+  IPv4 host address after leaving. This is a host reachability check, not the
+  active HOI4 session ping or a connection to the advertised game port.
+  Status values distinguish a reply, a reply whose RTT could not be parsed, no
+  reply, no advertised address, an unavailable ping utility, and an error.
+- **Connect in HOI4** is a browser action, not an API endpoint. It opens
+  `steam://joinlobby/<AppID>/<LobbyID>` so Steam can deliver the selected lobby
+  to a running game or launch it with the lobby ID. It does not expose game
+  process memory or return active-session RTT data.
 - `GET /api/health` — reports the active AppID, game name, and game launch
   status along with `{"status":"ok"}`.
 - `GET /api/steam/friends/lobbies` — checks the local signed-in Steam account's
@@ -43,4 +52,4 @@ banner. When a previous lobby snapshot exists, it may be retained while the
 error is reported. Hosted sessions and companion snapshots are ephemeral; see
 [Hosted Steam sign-in and friend presence](hosted-friend-presence.md).
 
-[← Back to README](../README.md) 
+[← Back to README](../README.md)

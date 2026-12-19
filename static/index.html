@@ -1582,10 +1582,16 @@
             aria-label="Lobby room ID"
             placeholder="Enter lobby room ID">
           <button id="roomInspectButton" class="btn-primary" type="submit">Join to inspect</button>
+          <button id="roomConnectButton" class="btn-ghost" type="button" disabled>
+            Connect in HOI4
+          </button>
         </form>
         <p class="room-inspect-help">
           This temporarily joins the lobby to read its metadata and members, then leaves.
           Other members may briefly see your account. Steam access restrictions still apply.
+          Use <strong>Connect in HOI4</strong> to ask Steam to launch the game or deliver a join request
+          to a running client. The game may need time to connect. If an IPv4 host address is advertised,
+          the inspection also sends one ICMP ping after leaving; that is not the game's session RTT.
         </p>
         <div id="roomInspectResult" class="room-inspect-result" role="status" aria-live="polite"></div>
       </div>
@@ -1896,6 +1902,7 @@
       roomInspectForm: document.getElementById("roomInspectForm"),
       roomIdInput: document.getElementById("roomIdInput"),
       roomInspectButton: document.getElementById("roomInspectButton"),
+      roomConnectButton: document.getElementById("roomConnectButton"),
       roomInspectResult: document.getElementById("roomInspectResult"),
       friendLobbiesButton: document.getElementById("friendLobbiesButton"),
       friendLobbiesResult: document.getElementById("friendLobbiesResult"),
@@ -2382,6 +2389,17 @@
       link.title = `Open ${document.body.dataset.gameName} through Steam and attempt to join`;
       link.textContent = id;
       return link;
+    }
+
+    function isValidLobbyId(value) {
+      const id = typeof value === "string" ? value.trim() : String(value || "").trim();
+      if (!/^\d+$/.test(id) || id.length > 20) return false;
+      try {
+        const parsed = BigInt(id);
+        return parsed > 0n && parsed <= 0xFFFFFFFFFFFFFFFFn;
+      } catch (_error) {
+        return false;
+      }
     }
 
     function showJoinStatus(message, kind) {
@@ -2901,13 +2919,25 @@
           const relayEstimate = network.relay_estimate_ms != null
             ? `${network.relay_estimate_ms} ms (estimated)`
             : relayStatusMessages[network.relay_estimate_status] || "Unavailable";
+          const directPingStatusMessages = {
+            no_address: "No host IP advertised",
+            invalid_address: "Invalid host IP",
+            no_reply: "No ICMP reply",
+            utility_unavailable: "Ping utility unavailable",
+            error: "ICMP ping failed",
+            reply_rtt_unavailable: "ICMP reply; RTT unavailable",
+          };
+          const directPing = network.direct_ping_ms != null
+            ? (network.direct_ping_ms === 0 ? "<1 ms" : `${network.direct_ping_ms} ms`)
+            : directPingStatusMessages[network.direct_ping_status] || "Unavailable";
           const hostInfo = document.createElement("div");
           hostInfo.className = "room-inspect-host-info";
           const hostStats = [
             ["Steam ID", member.steam_id || "Unavailable"],
             ["IP address", network.ip_address || member.ip_address || addressUnavailable],
             ["Port", network.port ?? member.port ?? addressUnavailable],
-            ["Ping", network.ping_ms != null ? `${network.ping_ms} ms` : "Not published by lobby"],
+            ["Lobby ping (published)", network.ping_ms != null ? `${network.ping_ms} ms` : "Not published by lobby"],
+            ["Direct ICMP ping", directPing],
             ["Steam relay RTT estimate", relayEstimate],
             ["Packet loss", network.loss_percent != null ? `${network.loss_percent}%` : "Not measured by relay estimate"],
             ["Server", network.server_steam_id || member.server_steam_id || "No Steam server identity"],
@@ -3517,6 +3547,30 @@
         el.roomInspectButton.disabled = false;
         el.roomInspectButton.textContent = "Join to inspect";
       }
+    });
+
+    el.roomIdInput.addEventListener("input", () => {
+      el.roomConnectButton.disabled = !isValidLobbyId(el.roomIdInput.value);
+    });
+
+    el.roomConnectButton.addEventListener("click", () => {
+      const lobbyId = el.roomIdInput.value.trim();
+      if (!isValidLobbyId(lobbyId)) return;
+      const appId = document.body.dataset.appId;
+      const numericAppId = Number(appId);
+      if (
+        !/^\d+$/.test(appId || "")
+        || !Number.isSafeInteger(numericAppId)
+        || numericAppId <= 0
+        || numericAppId > 0xFFFFFFFF
+      ) {
+        el.roomInspectResult.textContent = "The configured Steam AppID is unavailable.";
+        return;
+      }
+      window.location.href = `steam://joinlobby/${appId}/${lobbyId}`;
+      el.roomInspectResult.textContent =
+        `Sent lobby ${lobbyId} to Steam. HOI4 should open or receive the join request; `
+        + "the in-game connection can take a moment and may be rejected by Steam.";
     });
 
     function resetCountdown() {

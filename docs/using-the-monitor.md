@@ -33,10 +33,28 @@ does not bypass Steam's access rules. The currently signed-in Steam account's
 member card is hidden by default; use **Show my Steam profile** to reveal it.
 The player count includes the signed-in account either way.
 
-The host card may show a server IP, port, ping, packet-loss percentage, and
-server Steam ID when Steam or lobby metadata provides them. Ping and packet-loss
-values are not guaranteed. If Steam provides only a server identity, the UI
-reports that no direct address was advertised.
+The same room ID field has a **Connect in HOI4** action. It sends the selected
+lobby to Steam with the documented `steam://joinlobby/<AppID>/<LobbyID>` link,
+which asks Steam to route the join request to a running HOI4 client or launch
+the game with that lobby. Steam and HOI4 still decide whether the account can
+join. This is the game connection path; **Join to inspect** only reads Steam
+lobby data and leaves again. The Steam account may become visible to lobby
+members when the game joins.
+
+The host card separates three values: **Lobby ping (published)** and packet
+loss are shown only when lobby metadata includes them; **Direct ICMP ping** is
+one ping to the advertised IPv4 address after the monitor leaves the lobby; and
+**Steam relay RTT estimate** is based on Steam networking locations when the
+host opted in. The ICMP check measures neither the HOI4 game session nor its
+server port, and some hosts or networks block ICMP. A missing ICMP reply does
+not by itself mean the lobby or game connection is unavailable. If Steam
+provides only a server identity, the UI reports that no direct address was
+advertised.
+
+The dashboard does not yet report RTT measured from the active HOI4 game
+transport. That requires observing the client's network session after the game
+connects; the lobby link above handles the join request but does not read game
+process memory or inject code.
 
 The Host profile link uses `GetLobbyOwner` when possible. Steam may return an
 owner ID of zero until the local client connects; the UI then uses the game's
@@ -91,4 +109,4 @@ mode does not send hosted friend-presence snapshots.
 
 For the hosted companion flow, see [Hosted Steam sign-in with a local companion](hosted-friend-presence.md).
 
-[← Back to README](../README.md) 
+[← Back to README](../README.md)

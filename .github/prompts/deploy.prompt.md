@@ -33,9 +33,11 @@ publish anything until the user explicitly confirms at the end.
    this release-description format:
 
    ```markdown
-   Windows x64 standalone ZIP.
+   Windows x64 and macOS universal2 standalone ZIPs.
 
-   `steam_api64.dll` is not included. Obtain it from the official Steamworks SDK and place it beside `hoi4lobby.exe`; see the README for setup details.
+   `steam_api64.dll` is not included in the Windows ZIP. Obtain it from the official Steamworks SDK and place it beside `hoi4lobby.exe`; see the README for setup details.
+
+   `libsteam_api.dylib` is not included in the macOS ZIP. Obtain the universal x64/arm64 library from the official Steamworks SDK and place it beside the `hoi4lobby` executable; see the README for setup details.
 
    **Full Changelog**:
    [https://github.com/AloneFancy/Hoi4LobbyObserver/compare/<previous-tag>...<next-tag>](https://github.com/AloneFancy/Hoi4LobbyObserver/compare/<previous-tag>...<next-tag>)
@@ -47,9 +49,9 @@ publish anything until the user explicitly confirms at the end.
    Replace `<previous-tag>` with the latest release tag and `<next-tag>` with
    the computed tag. Put the verified, concise user-facing change bullets
    immediately below the Full Changelog link; do not add a `Highlights:` heading
-   or place bullets above the link. Preserve the ZIP and Steamworks DLL/setup
-   details exactly. Preserve the workflow's build, packaging, permissions, and
-   release settings.
+   or place bullets above the link. Preserve both ZIP names and the Windows
+   and macOS Steamworks runtime/setup details exactly. Preserve the workflow's
+   build, packaging, permissions, and release settings.
 2. Review the resulting diff and ensure it changes only that release body.
    Do not include secrets, raw commit logs, or internal implementation detail
    in the public highlights.

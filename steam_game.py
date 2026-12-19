@@ -1,4 +1,4 @@
-"""Locate, close, and launch installed Steam games on Windows."""
+"""Locate and launch Steam games, with graceful process closing on Windows."""
 
 from __future__ import annotations
 
@@ -84,8 +84,15 @@ class SteamGameInstallation:
 
 
 def _steam_root() -> Path:
+    if sys.platform == "darwin":
+        steam_path = Path.home() / "Library" / "Application Support" / "Steam"
+        if (steam_path / "steamapps").is_dir():
+            return steam_path.resolve()
+        raise SteamGameError(f"Could not locate the Steam installation at {steam_path}.")
     if sys.platform != "win32":
-        raise SteamGameError("Steam game launching is supported on Windows only.")
+        raise SteamGameError(
+            "Steam game launching is supported on Windows and macOS only."
+        )
     try:
         import winreg
 
@@ -202,6 +209,10 @@ def close_supported_games(
     timeout_seconds: int = 30,
     steam_root: Path | None = None,
 ) -> None:
+    if sys.platform == "darwin":
+        # macOS does not provide a safe equivalent to the Windows main-window
+        # close flow used below. Leave running games alone during a game switch.
+        return
     root = (steam_root or _steam_root()).resolve()
     app_ids = set(SUPPORTED_GAME_APP_IDS)
     app_ids.add(previous_app_id)
@@ -243,6 +254,20 @@ def launch_steam_game(app_id: int) -> bool:
     installation = find_game_installation(app_id)
     if installation is None:
         return False
+    if sys.platform == "darwin":
+        try:
+            subprocess.Popen(
+                ["open", f"steam://run/{app_id}"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError as error:
+            raise SteamGameError(
+                f"Could not ask Steam to launch AppID {app_id}: {error}"
+            ) from error
+        return True
     if not installation.steam_executable.is_file():
         raise SteamGameError(
             f"Steam executable is missing from {installation.steam_root}."

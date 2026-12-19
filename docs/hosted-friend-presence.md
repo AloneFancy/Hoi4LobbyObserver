@@ -4,9 +4,9 @@ Hosted friend presence is opt-in. The local-only monitor works without hosted
 authentication. Steam OpenID identifies a website visitor; it does **not**
 authorize access to that visitor's private friends list.
 
-A companion running on the visitor's PC uses that person's already signed-in
-Steam desktop client to read Steam-visible HOI4 friend presence. The companion
-reports its SteamID, which must match the signed-in web session. Steam
+A companion running on the visitor's computer uses that person's already
+signed-in Steam desktop client to read Steam-visible HOI4 friend presence. The
+companion reports its SteamID, which must match the signed-in web session. Steam
 passwords, Steam Guard codes, and Steam Web API keys are not requested or sent.
 
 ## Configure the hosted service
@@ -25,14 +25,15 @@ Place a correctly configured HTTPS reverse proxy in front of the service.
 OpenID must be able to redirect to it. Do not expose the development HTTP
 server directly as a production service.
 
-The hosted lobby collector still requires a Windows host with Steam running,
-signed in, and `steam_api64.dll` available. That host account is not used to
-read visitors' friends.
+The hosted lobby collector requires a Windows or macOS host with Steam
+running, signed in, and the matching official Steamworks runtime available.
+That host account is not used to read visitors' friends.
 
 ## Pair a visitor's companion
 
 After signing in on the website, click **Pair this PC** and run the displayed
-command on a PC where the same Steam account is signed in:
+command on the Windows or macOS computer where the same Steam account is signed
+in:
 
 ```powershell
 python companion.py --server "https://lobbies.example.com" --pair-code "<one-time-code>"
@@ -40,11 +41,17 @@ python companion.py --server "https://lobbies.example.com" --pair-code "<one-tim
 
 The one-time pairing code expires after five minutes. Keep the companion
 running while viewing friends; press **Ctrl+C** to stop it. The standalone
-bundle also includes `hoi4lobby-companion.exe`; keep the Steamworks runtime and
-configuration files beside it, then run:
+bundle includes the platform companion executable. Keep the Steamworks runtime
+and configuration files beside it, then run the Windows version with:
 
 ```powershell
 .\hoi4lobby-companion.exe --server "https://lobbies.example.com" --pair-code "<one-time-code>"
+```
+
+On macOS, run the `hoi4lobby-companion` executable from Terminal:
+
+```sh
+./hoi4lobby-companion --server "https://lobbies.example.com" --pair-code "<one-time-code>"
 ```
 
 ## Data and privacy boundaries
@@ -62,4 +69,4 @@ Steam relay-route estimates are a separate, host-opt-in feature. They publish an
 approximate Steam networking-location marker to the host's Steam friends, not
 an IP address. See [Using the monitor](using-the-monitor.md#optional-host-relay-route-estimate).
 
-[← Back to README](../README.md) 
+[← Back to README](../README.md)
