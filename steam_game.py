@@ -24,7 +24,7 @@ _CLOSE_PROCESSES_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $roots = @(ConvertFrom-Json -InputObject $env:HOI4LOBBY_GAME_DIRS)
 $roots = @($roots | ForEach-Object {
-    [System.IO.Path]::GetFullPath([string]$_).TrimEnd('\') + '\'
+    ([string]$_).TrimEnd('\') + '\'
 })
 function Get-GameProcesses {
     $foundProcesses = @()
@@ -32,7 +32,7 @@ function Get-GameProcesses {
         if (-not $process.ExecutablePath) {
             continue
         }
-        $executablePath = [System.IO.Path]::GetFullPath($process.ExecutablePath)
+        $executablePath = [string]$process.ExecutablePath
         foreach ($root in $roots) {
             if ($executablePath.StartsWith(
                 $root,
