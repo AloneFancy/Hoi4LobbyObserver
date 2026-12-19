@@ -25,6 +25,7 @@ case "$TARGET_ARCH" in
         exit 2
         ;;
 esac
+export HOI4LOBBY_TARGET_ARCH="$TARGET_ARCH"
 
 if ! "$VENV_PYTHON" -c \
     'import PyInstaller; raise SystemExit(int(PyInstaller.__version__.split(".")[0]) < 6)' \
@@ -35,7 +36,6 @@ fi
 
 echo "Building $TARGET_ARCH standalone monitor with PyInstaller..."
 "$VENV_PYTHON" -m PyInstaller --clean --noconfirm \
-    --target-architecture "$TARGET_ARCH" \
     "$PROJECT_ROOT/hoi4lobby.spec"
 
 cp "$PROJECT_ROOT/steam_appid.txt" "$DIST_DIR/steam_appid.txt"
@@ -46,7 +46,6 @@ cp "$PROJECT_ROOT/LICENSE" "$DIST_DIR/LICENSE"
 
 echo "Building $TARGET_ARCH local Steam companion..."
 "$VENV_PYTHON" -m PyInstaller --clean --noconfirm \
-    --target-architecture "$TARGET_ARCH" \
     --distpath "$DIST_DIR" \
     "$PROJECT_ROOT/companion.spec"
 
