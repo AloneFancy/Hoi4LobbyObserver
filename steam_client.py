@@ -32,20 +32,6 @@ LOBBY_ENTER_CALLBACK_ID: Final[int] = 504
 LOBBY_DATA_KEY_BUFFER_SIZE: Final[int] = 256
 LOBBY_DATA_VALUE_BUFFER_SIZE: Final[int] = 8192
 FRIEND_PRESENCE_KEYS: Final[frozenset[str]] = frozenset({"country", "year"})
-FRIEND_LOBBY_METADATA_KEYS: Final[frozenset[str]] = frozenset(
-    {
-        "CSTEAMID",
-        "checksum",
-        "desc",
-        "join_phase",
-        "mod",
-        "name",
-        "password",
-        "status",
-        "tags",
-        "version",
-    }
-)
 LOBBY_ENTER_RESPONSES: Final[dict[int, str]] = {
     1: "Joined the lobby.",
     2: "The lobby no longer exists.",
@@ -1160,8 +1146,7 @@ class SteamClient:
                 metadata: dict[str, str] = {}
                 for index in range(data_count):
                     key, value = self.get_lobby_data_by_index(lobby_id, index)
-                    if key in FRIEND_LOBBY_METADATA_KEYS:
-                        metadata[key] = value
+                    metadata[key] = value
                 return metadata
             if time.monotonic() >= deadline:
                 raise SteamRequestTimeout(

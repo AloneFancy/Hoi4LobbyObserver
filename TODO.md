@@ -72,8 +72,8 @@ into a public online web application with **Sign in through Steam**.
 - [x] **Visitor-owned friend presence via companion:**
   - Pair with a short-lived, single-use code and verify that the companion's
     SteamID matches the signed-in web account.
-  - Relay only allowlisted friend presence and lobby metadata in memory; no
-    Steam password, Steam Guard code, or Web API key is requested.
+  - Relay only allowlisted friend presence and Steam-published lobby metadata in
+    memory; no Steam password, Steam Guard code, or Web API key is requested.
   - Run `companion.py` beside the user's signed-in Steam client; the companion
     sends updates over HTTPS and can be stopped from its terminal.
 - [ ] **Deploy hosted sign-in:** configure `PUBLIC_BASE_URL` and a random

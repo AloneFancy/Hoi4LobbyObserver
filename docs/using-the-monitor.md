@@ -12,9 +12,14 @@ Steam does not expose to lobby-list search cannot be collected.
 
 - **Refresh Now** (or reloading the page) requests a fresh lobby list. Choose
   an auto-refresh interval of Off, 10, 20, 30, or 60 seconds if desired.
-- Filter by name, mod, description, version, checksum, `CSteamID`, join phase,
-  access, or open slots.
-- **Raw Meta** displays the raw key/value metadata returned by Steamworks.
+- Filter by name, mod, description, version, status, tag, checksum, `CSteamID`,
+  access, or open slots. The table separates the lobby status, tag, and game
+  version instead of showing the compound Steam `status` value as one field.
+- Lobby inspection shows normalized metadata fields separately; its **Raw
+  metadata** disclosure and **Raw Meta** in the table show the original Steam
+  key/value pairs.
+- Drag a divider in the table header to resize neighboring columns. Keyboard
+  users can focus a divider and use the arrow keys (or Home/End) to resize.
 - The Host column uses Steamworks `GetLobbyOwner` when available and falls back
   to `CSTEAMID` metadata. Steam may not resolve an owner until the local client
   has joined or connected to the lobby.

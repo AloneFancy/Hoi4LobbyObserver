@@ -141,8 +141,8 @@ Interactive or Valve.
 - The monitor uses the Steam client already signed in on the computer. It does
   not collect Steam passwords or Steam Guard codes. Hosted sign-in uses Steam
   OpenID; it does not grant access to private Steam data by itself.
-- The optional companion sends Steam-visible friend presence and allowlisted
-  lobby details to the configured hosted service while it is paired and
+- The optional companion sends Steam-visible friend presence and published
+  lobby metadata to the configured hosted service while it is paired and
   running. The app keeps sessions and snapshots in memory until they expire or
   the service restarts, but hosting providers and reverse proxies may retain
   their own connection logs.

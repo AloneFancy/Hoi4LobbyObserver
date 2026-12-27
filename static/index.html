@@ -32,8 +32,8 @@
       --radius: 12px;
       --radius-sm: 8px;
       --shadow-card: 0 12px 30px rgba(0, 0, 0, 0.18);
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+      --mono: "Noto Sans Mono", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans Symbols 2", "DejaVu Sans Mono", "Segoe UI Symbol", "Apple Symbols", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: "Noto Sans", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans Symbols 2", "DejaVu Sans", "Segoe UI", "Segoe UI Symbol", "Apple Symbols", "Apple Color Emoji", "Noto Color Emoji", system-ui, -apple-system, Roboto, Ubuntu, Cantarell, sans-serif;
     }
 
     * {
@@ -990,12 +990,13 @@
       font-size: 0.9rem;
     }
 
-    col.lobby-column { width: 22%; }
-    col.players-column { width: 9%; }
-    col.status-column { width: 12%; }
-    col.version-column { width: 8%; }
-    col.checksum-column { width: 14%; }
-    col.id-column { width: 11%; }
+    col.lobby-column { width: 19%; }
+    col.players-column { width: 8%; }
+    col.status-column { width: 10%; }
+    col.tag-column { width: 7%; }
+    col.version-column { width: 9%; }
+    col.checksum-column { width: 13%; }
+    col.id-column { width: 10%; }
     col.host-column { width: 8%; }
     col.actions-column { width: 16%; }
 
@@ -1008,9 +1009,61 @@
       font-size: 0.76rem;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      padding: 12px 14px;
+      padding: 12px 20px 12px 14px;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
+    }
+
+    .column-resizer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      z-index: 2;
+      width: 8px;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: col-resize;
+      touch-action: none;
+      user-select: none;
+    }
+
+    .column-resizer::before {
+      position: absolute;
+      top: 50%;
+      left: 3px;
+      width: 2px;
+      height: 22px;
+      border-radius: 2px;
+      background: var(--border-strong);
+      content: "";
+      opacity: 0;
+      transform: translateY(-50%);
+      transition: opacity 0.15s ease, background 0.15s ease, height 0.15s ease;
+    }
+
+    .column-resizer:hover::before,
+    .column-resizer:focus-visible::before {
+      height: 32px;
+      background: var(--accent);
+      opacity: 1;
+    }
+
+    .column-resizer:focus-visible {
+      outline: none;
+    }
+
+    table.is-resizing,
+    table.is-resizing * {
+      cursor: col-resize !important;
+      user-select: none !important;
+    }
+
+    .column-resizer.is-resizing::before {
+      height: 100%;
+      background: var(--accent);
+      opacity: 1;
     }
 
     tbody tr.lobby-row {
@@ -1056,6 +1109,12 @@
       font-size: 0.8rem;
       color: var(--text-muted);
       word-break: break-word;
+    }
+
+    .lobby-meta-label {
+      color: var(--text);
+      font-weight: 600;
+      margin-right: 0.35em;
     }
 
     .mono {
@@ -1180,9 +1239,51 @@
     }
 
     .actions {
-      display: flex;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
+      align-content: start;
+    }
+
+    .actions .action-button {
+      width: 100%;
+      min-width: 0;
+      min-height: 32px;
+      padding: 6px 5px;
+      border-radius: 7px;
+      font-size: 0.72rem;
+      font-weight: 650;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+      transition: color 0.15s ease, background 0.15s ease,
+        border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+    }
+
+    .actions .action-button-primary {
+      border-color: rgba(212, 167, 74, 0.45);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .actions .action-button-primary:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #11161d;
+    }
+
+    .actions .action-button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .actions .action-button:disabled {
+      cursor: not-allowed;
+    }
+
+    @media (max-width: 700px) {
+      .actions {
+        grid-template-columns: 1fr;
+      }
     }
 
     tr.raw-row {
@@ -1649,6 +1750,7 @@
             <col class="lobby-column">
             <col class="players-column">
             <col class="status-column">
+            <col class="tag-column">
             <col class="version-column">
             <col class="checksum-column">
             <col class="id-column">
@@ -1660,6 +1762,7 @@
               <th>Lobby</th>
               <th>Players</th>
               <th>Status &amp; Access</th>
+              <th>Tag</th>
               <th>Version</th>
               <th>Checksum</th>
               <th>Lobby ID</th>
@@ -2209,6 +2312,147 @@
       return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     }
 
+    function appendLobbyMetadataLine(parent, fieldLabel, value) {
+      if (typeof value !== "string" || !value.trim()) return;
+      const line = document.createElement("div");
+      line.className = "lobby-sub row-compact";
+      const label = document.createElement("span");
+      label.className = "lobby-meta-label";
+      label.textContent = `${fieldLabel}:`;
+      const text = document.createElement("span");
+      text.textContent = value;
+      line.append(label, document.createTextNode(" "), text);
+      parent.appendChild(line);
+    }
+
+    function getLobbyMetadataDisplay(meta) {
+      const statusParts = typeof meta.status === "string"
+        ? meta.status.split(";").map((part) => part.trim())
+        : [];
+      const joinPhase = typeof meta.join_phase === "string"
+        ? meta.join_phase.trim()
+        : "";
+      const cleanValue = (value) => typeof value === "string" ? value.trim() : "";
+      return {
+        status: statusParts[0] || joinPhase,
+        version: cleanValue(meta.version),
+        tag: cleanValue(meta.tags) || statusParts[2] || "",
+        mod: cleanValue(meta.mod),
+        description: cleanValue(meta.desc)
+      };
+    }
+
+    function initializeColumnResizers() {
+      const table = el.lobbyTableBody.closest("table");
+      const columns = [...table.querySelectorAll("colgroup col")];
+      const headers = [...table.tHead.rows[0].cells];
+      const minimumWidth = 64;
+      if (columns.length !== headers.length) {
+        throw new Error("Lobby table columns and headers do not match.");
+      }
+
+      const getWidths = () => headers.map((header) => header.getBoundingClientRect().width);
+      const setBoundaryWidths = (handle, index, widths, totalWidth, delta) => {
+        const minimumDelta = minimumWidth - widths[index];
+        const maximumDelta = widths[index + 1] - minimumWidth;
+        const appliedDelta = Math.max(minimumDelta, Math.min(maximumDelta, delta));
+        const resizedWidths = [...widths];
+        resizedWidths[index] += appliedDelta;
+        resizedWidths[index + 1] -= appliedDelta;
+        columns.forEach((column, columnIndex) => {
+          column.style.width = `${(resizedWidths[columnIndex] / totalWidth) * 100}%`;
+        });
+        handle.setAttribute("aria-valuenow", String(Math.round(resizedWidths[index])));
+        handle.setAttribute("aria-valuemax", String(Math.floor(
+          resizedWidths[index] + resizedWidths[index + 1] - minimumWidth
+        )));
+      };
+
+      for (let index = 0; index < headers.length - 1; index += 1) {
+        const header = headers[index];
+        const handle = document.createElement("div");
+        handle.className = "column-resizer";
+        handle.setAttribute("role", "separator");
+        handle.setAttribute("aria-orientation", "vertical");
+        handle.setAttribute("aria-label", `Resize ${header.textContent.trim()} column`);
+        handle.setAttribute("aria-valuemin", String(minimumWidth));
+        handle.tabIndex = 0;
+        handle.title = "Drag to resize; use the arrow keys to adjust";
+        header.appendChild(handle);
+
+        const syncAriaValue = () => {
+          const widths = getWidths();
+          handle.setAttribute("aria-valuenow", String(Math.round(widths[index])));
+          handle.setAttribute("aria-valuemax", String(Math.floor(
+            widths[index] + widths[index + 1] - minimumWidth
+          )));
+        };
+        syncAriaValue();
+
+        handle.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          const widths = getWidths();
+          const totalWidth = widths.reduce((total, width) => total + width, 0);
+          if (widths[index] < minimumWidth || widths[index + 1] < minimumWidth) return;
+
+          handle.setPointerCapture(event.pointerId);
+          handle.classList.add("is-resizing");
+          table.classList.add("is-resizing");
+          const startX = event.clientX;
+          const onPointerMove = (moveEvent) => {
+            setBoundaryWidths(
+              handle,
+              index,
+              widths,
+              totalWidth,
+              moveEvent.clientX - startX
+            );
+          };
+          const finishResize = () => {
+            handle.classList.remove("is-resizing");
+            table.classList.remove("is-resizing");
+            handle.removeEventListener("pointermove", onPointerMove);
+            handle.removeEventListener("pointerup", finishResize);
+            handle.removeEventListener("pointercancel", finishResize);
+          };
+          handle.addEventListener("pointermove", onPointerMove);
+          handle.addEventListener("pointerup", finishResize);
+          handle.addEventListener("pointercancel", finishResize);
+        });
+
+        handle.addEventListener("keydown", (event) => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          const widths = getWidths();
+          const totalWidth = widths.reduce((total, width) => total + width, 0);
+          const maximumWidth = widths[index] + widths[index + 1] - minimumWidth;
+          const step = event.shiftKey ? 40 : 12;
+          const delta = event.key === "Home"
+            ? minimumWidth - widths[index]
+            : event.key === "End"
+              ? maximumWidth - widths[index]
+              : event.key === "ArrowRight"
+                ? step
+                : -step;
+          setBoundaryWidths(handle, index, widths, totalWidth, delta);
+        });
+      }
+
+      window.addEventListener("resize", () => {
+        for (const handle of table.querySelectorAll(".column-resizer")) {
+          const index = headers.indexOf(handle.parentElement);
+          if (index >= 0) {
+            const widths = getWidths();
+            handle.setAttribute("aria-valuenow", String(Math.round(widths[index])));
+            handle.setAttribute("aria-valuemax", String(Math.floor(
+              widths[index] + widths[index + 1] - minimumWidth
+            )));
+          }
+        }
+      });
+    }
+
     function getFilteredLobbies() {
       const query = el.searchInput.value.trim().toLowerCase();
       const statusFilter = el.statusFilter.value;
@@ -2219,10 +2463,10 @@
 
       const filtered = state.lobbies.filter((lobby) => {
         const meta = lobby.metadata || {};
-        const joinPhase = typeof meta.join_phase === "string" ? meta.join_phase.trim() : "";
-        if (statusFilter === "missing" && joinPhase) return false;
-        if (statusFilter.startsWith("status:") && joinPhase !== statusFilter.slice(7)) return false;
-        if (statusFilter.startsWith("not-status:") && joinPhase === statusFilter.slice("not-status:".length)) return false;
+        const display = getLobbyMetadataDisplay(meta);
+        if (statusFilter === "missing" && display.status) return false;
+        if (statusFilter.startsWith("status:") && display.status !== statusFilter.slice(7)) return false;
+        if (statusFilter.startsWith("not-status:") && display.status === statusFilter.slice("not-status:".length)) return false;
         const access = meta.password === "0"
           ? "open"
           : meta.password === "1"
@@ -2237,7 +2481,8 @@
             meta.name || "",
             meta.mod || "",
             meta.desc || "",
-            meta.version || "",
+            display.version,
+            display.tag,
             meta.status || "",
             meta.checksum || "",
             meta.CSTEAMID || "",
@@ -2264,9 +2509,8 @@
       const selectedValue = el.statusFilter.value || "all";
       const phases = [...new Set(
         state.lobbies
-          .map((lobby) => lobby.metadata?.join_phase)
+          .map((lobby) => getLobbyMetadataDisplay(lobby.metadata || {}).status)
           .filter((phase) => typeof phase === "string" && phase.trim())
-          .map((phase) => phase.trim())
       )].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 
       el.statusFilter.replaceChildren(
@@ -2571,7 +2815,7 @@
       if (filtered.length === 0) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
-        cell.colSpan = 8;
+        cell.colSpan = 9;
         cell.className = "empty-state";
         cell.textContent = state.lobbies.length === 0
           ? "No active lobbies returned."
@@ -2583,6 +2827,7 @@
 
       for (const lobby of visibleLobbies) {
         const meta = lobby.metadata || {};
+        const display = getLobbyMetadataDisplay(meta);
         const row = document.createElement("tr");
         row.className = "lobby-row";
 
@@ -2593,12 +2838,9 @@
         titleDiv.textContent = meta.name || "(no name metadata)";
         nameTd.appendChild(titleDiv);
 
-        const modText = meta.mod || meta.desc || "";
-        if (modText) {
-          const subDiv = document.createElement("div");
-          subDiv.className = "lobby-sub row-compact";
-          subDiv.textContent = modText;
-          nameTd.appendChild(subDiv);
+        if (display.mod) appendLobbyMetadataLine(nameTd, "Mods", display.mod);
+        if (display.description && display.description !== display.mod) {
+          appendLobbyMetadataLine(nameTd, "Description", display.description);
         }
         row.appendChild(nameTd);
 
@@ -2633,11 +2875,11 @@
           tags.appendChild(makeBadge("Open", "badge-ok"));
         }
 
-        if (meta.join_phase) {
+        if (display.status) {
           tags.appendChild(
             makeBadge(
-              meta.join_phase,
-              meta.join_phase.toLowerCase() === "running" ? "badge-blue" : "badge-muted"
+              display.status,
+              display.status.toLowerCase() === "running" ? "badge-blue" : "badge-muted"
             )
           );
         }
@@ -2648,16 +2890,22 @@
         statusTd.appendChild(tags);
         row.appendChild(statusTd);
 
-        // 4. Version
+        // 4. Tag
+        const tagTd = document.createElement("td");
+        tagTd.className = "mono";
+        tagTd.textContent = display.tag || "-";
+        row.appendChild(tagTd);
+
+        // 5. Version
         const versionTd = document.createElement("td");
         versionTd.className = "mono";
         const versionText = document.createElement("div");
         versionText.className = "row-compact";
-        versionText.textContent = meta.version || "-";
+        versionText.textContent = display.version || "-";
         versionTd.appendChild(versionText);
         row.appendChild(versionTd);
 
-        // 5. Checksum
+        // 6. Checksum
         const checksumTd = document.createElement("td");
         checksumTd.className = "checksum-cell";
         const rawChecksum = meta.checksum || "";
@@ -2679,7 +2927,7 @@
         }
         row.appendChild(checksumTd);
 
-        // 6. Lobby ID
+        // 7. Lobby ID
         const idTd = document.createElement("td");
         idTd.className = "mono";
         const joinLink = makeJoinLobbyLink(
@@ -2697,7 +2945,7 @@
         }
         row.appendChild(idTd);
 
-        // 7. Host Steam profile
+        // 8. Host Steam profile
         const hostTd = document.createElement("td");
         hostTd.className = "mono";
         const hostSteamId = lobby.host_steam_id || meta.CSTEAMID;
@@ -2710,14 +2958,14 @@
         }
         row.appendChild(hostTd);
 
-        // 8. Actions
+        // 9. Actions
         const actionsTd = document.createElement("td");
         const actions = document.createElement("div");
         actions.className = "actions";
 
         const joinBtn = document.createElement("button");
         joinBtn.type = "button";
-        joinBtn.className = "btn-ghost";
+        joinBtn.className = "btn-ghost action-button action-button-primary";
         joinBtn.disabled = state.joiningIds.has(lobby.lobby_id)
           || state.joinedIds.has(lobby.lobby_id);
         joinBtn.textContent = state.joiningIds.has(lobby.lobby_id)
@@ -2734,8 +2982,9 @@
         if (isWideExpanded) row.classList.add("lobby-row-expanded");
         const inspectBtn = document.createElement("button");
         inspectBtn.type = "button";
-        inspectBtn.className = "btn-ghost";
+        inspectBtn.className = "btn-ghost action-button";
         inspectBtn.textContent = isExpanded ? "Hide Meta" : "Raw Meta";
+        inspectBtn.title = "Show raw Steam lobby metadata";
         inspectBtn.addEventListener("click", () => {
           if (state.expandedIds.has(lobby.lobby_id)) {
             state.expandedIds.delete(lobby.lobby_id);
@@ -2748,8 +2997,9 @@
 
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";
-        copyBtn.className = "btn-ghost";
+        copyBtn.className = "btn-ghost action-button";
         copyBtn.textContent = "Copy ID";
+        copyBtn.title = "Copy lobby ID";
         copyBtn.addEventListener("click", async () => {
           try {
             await navigator.clipboard.writeText(lobby.lobby_id);
@@ -2773,7 +3023,7 @@
         if (isWide) {
           const moreBtn = document.createElement("button");
           moreBtn.type = "button";
-          moreBtn.className = "btn-ghost";
+          moreBtn.className = "btn-ghost action-button";
           moreBtn.textContent = isWideExpanded ? "See less" : "See more";
           moreBtn.setAttribute("aria-expanded", String(isWideExpanded));
           moreBtn.addEventListener("click", () => {
@@ -2791,7 +3041,7 @@
           const rawRow = document.createElement("tr");
           rawRow.className = "raw-row";
           const rawCell = document.createElement("td");
-          rawCell.colSpan = 8;
+          rawCell.colSpan = 9;
 
           const entries = Object.entries(meta);
           if (entries.length === 0) {
@@ -2805,12 +3055,7 @@
               keyEl.textContent = k;
               const valEl = document.createElement("div");
               valEl.className = "meta-val";
-              const profileLink = k === "CSTEAMID" ? makeSteamProfileLink(v) : null;
-              if (profileLink) {
-                valEl.appendChild(profileLink);
-              } else {
-                valEl.textContent = v;
-              }
+              valEl.textContent = v;
               grid.appendChild(keyEl);
               grid.appendChild(valEl);
             }
@@ -3010,11 +3255,20 @@
       }
       el.roomInspectResult.appendChild(members);
 
-      const entries = Object.entries(data.metadata || {});
-      if (entries.length > 0) {
+      const metadata = data.metadata || {};
+      const display = getLobbyMetadataDisplay(metadata);
+      const displayEntries = [
+        ["Mods", display.mod],
+        ["Description", display.description === display.mod ? "" : display.description],
+        ["Status", display.status],
+        ["Tag", display.tag],
+        ["Version", display.version],
+        ["Checksum", metadata.checksum]
+      ].filter(([, value]) => typeof value === "string" && value.trim());
+      if (displayEntries.length > 0) {
         const grid = document.createElement("div");
         grid.className = "meta-grid";
-        for (const [key, value] of entries) {
+        for (const [key, value] of displayEntries) {
           const keyEl = document.createElement("div");
           keyEl.className = "meta-key";
           keyEl.textContent = key;
@@ -3024,6 +3278,27 @@
           grid.append(keyEl, valueEl);
         }
         el.roomInspectResult.appendChild(grid);
+      }
+
+      const rawEntries = Object.entries(metadata);
+      if (rawEntries.length > 0) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Raw metadata";
+        details.appendChild(summary);
+        const grid = document.createElement("div");
+        grid.className = "meta-grid";
+        for (const [key, value] of rawEntries) {
+          const keyEl = document.createElement("div");
+          keyEl.className = "meta-key";
+          keyEl.textContent = key;
+          const valueEl = document.createElement("div");
+          valueEl.className = "meta-val";
+          valueEl.textContent = value;
+          grid.append(keyEl, valueEl);
+        }
+        details.appendChild(grid);
+        el.roomInspectResult.appendChild(details);
       }
     }
 
@@ -3615,6 +3890,7 @@
     };
     connectCollapseToggle(el.profileJoinGameToggle, el.profileJoinGameContent);
     connectCollapseToggle(el.roomInspectToggle, el.roomInspectContent);
+    initializeColumnResizers();
     const resetPaginationAndRender = () => {
       state.currentLobbyPage = 1;
       renderTable();

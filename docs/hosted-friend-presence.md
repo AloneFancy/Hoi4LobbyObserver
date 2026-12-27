@@ -56,9 +56,9 @@ On macOS, run the `hoi4lobby-companion` executable from Terminal:
 
 ## Data and privacy boundaries
 
-Only friends whose HOI4 presence is shared by Steam appear. Lobby IDs and
-allowlisted metadata are included only when Steam shares them. The companion
-does not join lobbies.
+Only friends whose HOI4 presence is shared by Steam appear. Lobby IDs and all
+published lobby metadata fields are included when Steam provides them, within
+the service's metadata size limits. The companion does not join lobbies.
 
 Pairing, sessions, and snapshots are held in memory, are short-lived, and are
 discarded when they expire or the service restarts. The app does not persist

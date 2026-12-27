@@ -24,6 +24,35 @@ from web_server import LobbyHTTPServer, LobbyService
 
 
 class LobbyNetworkMetadataTests(unittest.TestCase):
+    def test_friend_lobby_metadata_keeps_every_steam_field(self) -> None:
+        client = SteamClient.__new__(SteamClient)
+        client._matchmaking = object()
+        client._timeout_seconds = 3.0
+        client._api = SimpleNamespace(
+            SteamAPI_ISteamMatchmaking_RequestLobbyData=lambda *_args: True,
+            SteamAPI_RunCallbacks=Mock(),
+        )
+        client._ensure_connected = Mock()
+        client.get_lobby_data_count = Mock(return_value=3)
+        client.get_lobby_data_by_index = Mock(
+            side_effect=[
+                ("name", "Room name"),
+                ("mod", "Mod list"),
+                ("custom_field", "Steam value"),
+            ]
+        )
+
+        metadata = client._request_lobby_metadata(123)
+
+        self.assertEqual(
+            metadata,
+            {
+                "name": "Room name",
+                "mod": "Mod list",
+                "custom_field": "Steam value",
+            },
+        )
+
     def test_inspection_marks_signed_in_account_in_member_profiles(self) -> None:
         local_steam_id = 76561198000000001
         other_steam_id = 76561198000000002

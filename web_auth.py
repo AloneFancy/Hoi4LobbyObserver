@@ -18,8 +18,6 @@ from urllib.error import URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from steam_client import FRIEND_LOBBY_METADATA_KEYS
-
 
 STEAM_OPENID_ENDPOINT = "https://steamcommunity.com/openid/login"
 OPENID_NS = "http://specs.openid.net/auth/2.0"
@@ -34,6 +32,9 @@ COMPANION_CONNECT_TIMEOUT_SECONDS = 5 * 60
 COMPANION_STALE_SECONDS = 3 * 60
 COMPANION_UPDATE_INTERVAL_SECONDS = 30
 MAX_COMPANION_BODY_BYTES = 8 * 1024 * 1024
+MAX_FRIEND_LOBBY_METADATA_ITEMS = 1024
+MAX_FRIEND_LOBBY_METADATA_KEY_LENGTH = 255
+MAX_FRIEND_LOBBY_METADATA_VALUE_LENGTH = 8192
 MAX_FRIENDS = 500
 MAX_AVATAR_BYTES = 512 * 512 * 4
 MAX_ACTIVE_SESSIONS = 5000
@@ -593,13 +594,19 @@ def _sanitize_friend_snapshot(
             raise HostedAuthError("The companion sent an invalid lobby ID.")
 
         raw_metadata = raw_friend.get("lobby_metadata", {})
-        if not isinstance(raw_metadata, dict):
+        if (
+            not isinstance(raw_metadata, dict)
+            or len(raw_metadata) > MAX_FRIEND_LOBBY_METADATA_ITEMS
+        ):
             raise HostedAuthError("The companion sent invalid lobby metadata.")
         metadata: dict[str, str] = {}
         for key, value in raw_metadata.items():
-            if key not in FRIEND_LOBBY_METADATA_KEYS:
-                continue
-            if not isinstance(value, str) or len(value) > 8192:
+            if (
+                not isinstance(key, str)
+                or len(key) > MAX_FRIEND_LOBBY_METADATA_KEY_LENGTH
+                or not isinstance(value, str)
+                or len(value) > MAX_FRIEND_LOBBY_METADATA_VALUE_LENGTH
+            ):
                 raise HostedAuthError("The companion sent invalid lobby metadata.")
             metadata[key] = value
 

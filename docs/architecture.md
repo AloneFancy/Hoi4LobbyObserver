@@ -133,8 +133,9 @@ category or evaluate unbookmarked players.
    running on that visitor's PC verifies its Steam account through the local
    Steam client and claims the code. The server requires the Steam ID to match
    the signed-in session.
-4. The companion periodically sends a sanitized, allowlisted snapshot using its
-   pairing access token. The matching web session alone can read it.
+4. The companion periodically sends a sanitized snapshot containing allowlisted
+   friend presence and published lobby metadata using its pairing access token.
+   The matching web session alone can read it.
 5. Session, pairing, token, and snapshot state is in memory and expires or is
    lost when the service restarts. No friend snapshot persistence is provided.
 
@@ -155,7 +156,7 @@ category or evaluate unbookmarked players.
   future requirement explicitly defines account ownership, synchronization,
   and server-side retention. Treat category labels as a user's subjective
   notes, not an objective player rating.
-- **Privacy boundary:** only data shared by Steam and allowlisted by the
+- **Privacy boundary:** only data shared by Steam and validated by the
   companion/server is relayed. Pairing binds that data to one verified Steam
   account and one web session. Do not imply that OpenID grants access to private
   data. Host relay diagnostics are a separate explicit opt-in and their
