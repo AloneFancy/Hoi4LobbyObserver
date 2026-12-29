@@ -17,6 +17,12 @@ Extract the archive and obtain the official runtime for your platform from the
 - macOS: put `libsteam_api.dylib` beside the `hoi4lobby` executable. The SDK's
   `redistributable_bin/osx/libsteam_api.dylib` is universal for x64 and arm64.
 
+The release ZIP intentionally omits Valve's proprietary runtime, but the
+executable requires it to run. For a private deployment, provision the file
+separately from an authorized source and place or mount it beside the
+executable; do not add it to a public repository, image, or artifact. Follow
+the Steamworks SDK license terms.
+
 On Windows, run the monitor from PowerShell:
 
 ```powershell
@@ -56,8 +62,9 @@ The local macOS build targets the architecture of its Python interpreter; the
 release workflow explicitly builds a universal2 bundle.
 When the matching runtime is present in the project root, the script copies it
 into the local build output for convenience. Release packaging removes it. Do
-not redistribute either proprietary runtime unless permitted by Valve's
-Steamworks SDK terms.
+not publish local build outputs containing either runtime. Private deployment
+must provision the runtime separately and comply with Valve's Steamworks SDK
+terms.
 
 The release workflow builds the Windows and macOS ZIPs on their respective
 GitHub Actions runners, removes any local Steamworks runtime from the bundle,

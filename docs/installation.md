@@ -29,8 +29,18 @@ steamworks_sdk_<version>/sdk/redistributable_bin/osx/libsteam_api.dylib
 Place the matching runtime beside `main.py` when running from source. On
 macOS, `libsteam_api.dylib` supports both x64 and arm64. Use only the unmodified
 runtime from the official SDK or a Steam-verified game installation. Do not use
-third-party or modified files. The runtimes are proprietary to Valve; do not
-commit or redistribute them without permission.
+third-party or modified files. The runtimes are proprietary to Valve: do not
+commit them to a public repository or include them in public release artifacts.
+The application still needs the matching runtime when deployed. Provision it
+separately through an authorized private deployment process and place or mount
+it beside the application (or in its working directory). Follow Valve's SDK
+license terms; private provisioning does not grant permission to redistribute
+the runtime.
+
+The collector currently supports Windows and macOS only. The Steam desktop
+client must also be running and signed in on the same host. A Linux container
+is not supported; adding a Windows DLL or macOS dylib to a Linux image does not
+make the Steamworks wrapper or client available there.
 
 The Steam client must be running and signed in. The account must have access to
 AppID `394360`; the runtime communicates with the local Steam client and does

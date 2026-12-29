@@ -2316,6 +2316,7 @@
       if (typeof value !== "string" || !value.trim()) return;
       const line = document.createElement("div");
       line.className = "lobby-sub row-compact";
+      line.title = value;
       const label = document.createElement("span");
       label.className = "lobby-meta-label";
       label.textContent = `${fieldLabel}:`;
@@ -2325,20 +2326,35 @@
       parent.appendChild(line);
     }
 
+    function getLobbyMetadataValue(meta, ...keys) {
+      for (const key of keys) {
+        if (typeof meta[key] === "string") return meta[key];
+      }
+      const aliases = new Set(keys.map((key) => key.toLowerCase()));
+      for (const [key, value] of Object.entries(meta || {})) {
+        if (typeof value === "string" && aliases.has(key.toLowerCase())) return value;
+      }
+      return "";
+    }
+
     function getLobbyMetadataDisplay(meta) {
-      const statusParts = typeof meta.status === "string"
-        ? meta.status.split(";").map((part) => part.trim())
+      const rawStatus = getLobbyMetadataValue(meta, "status");
+      const statusParts = rawStatus
+        ? rawStatus.split(";").map((part) => part.trim())
         : [];
-      const joinPhase = typeof meta.join_phase === "string"
-        ? meta.join_phase.trim()
-        : "";
+      const joinPhase = getLobbyMetadataValue(meta, "join_phase").trim();
       const cleanValue = (value) => typeof value === "string" ? value.trim() : "";
+      const version = cleanValue(
+        getLobbyMetadataValue(meta, "version") || statusParts[1] || ""
+      );
+      const checksumMatch = version.match(/\(([0-9a-f]{4})\)\s*$/i);
       return {
         status: statusParts[0] || joinPhase,
-        version: cleanValue(meta.version),
-        tag: cleanValue(meta.tags) || statusParts[2] || "",
-        mod: cleanValue(meta.mod),
-        description: cleanValue(meta.desc)
+        version,
+        tag: cleanValue(getLobbyMetadataValue(meta, "tags", "tag")),
+        checksum: checksumMatch ? checksumMatch[1] : "",
+        mod: cleanValue(getLobbyMetadataValue(meta, "mod", "mods")),
+        description: cleanValue(getLobbyMetadataValue(meta, "desc", "description"))
       };
     }
 
@@ -2464,12 +2480,17 @@
       const filtered = state.lobbies.filter((lobby) => {
         const meta = lobby.metadata || {};
         const display = getLobbyMetadataDisplay(meta);
+        const password = getLobbyMetadataValue(meta, "password");
+        const name = getLobbyMetadataValue(meta, "name");
+        const rawStatus = getLobbyMetadataValue(meta, "status");
+        const checksum = getLobbyMetadataValue(meta, "checksum");
+        const steamId = getLobbyMetadataValue(meta, "CSteamID", "CSTEAMID");
         if (statusFilter === "missing" && display.status) return false;
         if (statusFilter.startsWith("status:") && display.status !== statusFilter.slice(7)) return false;
         if (statusFilter.startsWith("not-status:") && display.status === statusFilter.slice("not-status:".length)) return false;
-        const access = meta.password === "0"
+        const access = password === "0" || password.toLowerCase() === "false"
           ? "open"
-          : meta.password === "1"
+          : password === "1" || password.toLowerCase() === "true"
             ? "password"
             : "unknown";
         if (accessFilter !== "all" && access !== accessFilter) return false;
@@ -2478,14 +2499,15 @@
         if (query) {
           const haystack = [
             lobby.lobby_id,
-            meta.name || "",
-            meta.mod || "",
-            meta.desc || "",
+            name,
+            getLobbyMetadataValue(meta, "mod", "mods"),
+            getLobbyMetadataValue(meta, "desc", "description"),
             display.version,
             display.tag,
-            meta.status || "",
-            meta.checksum || "",
-            meta.CSTEAMID || "",
+            display.checksum,
+            rawStatus,
+            checksum,
+            steamId,
             lobby.host_steam_id || "",
           ].join(" ").toLowerCase();
           if (!haystack.includes(query)) return false;
@@ -2828,6 +2850,9 @@
       for (const lobby of visibleLobbies) {
         const meta = lobby.metadata || {};
         const display = getLobbyMetadataDisplay(meta);
+        const password = getLobbyMetadataValue(meta, "password");
+        const lobbyName = getLobbyMetadataValue(meta, "name");
+        const lobbySteamId = getLobbyMetadataValue(meta, "CSteamID", "CSTEAMID");
         const row = document.createElement("tr");
         row.className = "lobby-row";
 
@@ -2835,12 +2860,16 @@
         const nameTd = document.createElement("td");
         const titleDiv = document.createElement("div");
         titleDiv.className = "lobby-name row-compact";
-        titleDiv.textContent = meta.name || "(no name metadata)";
+        titleDiv.textContent = lobbyName || "(no name metadata)";
         nameTd.appendChild(titleDiv);
 
-        if (display.mod) appendLobbyMetadataLine(nameTd, "Mods", display.mod);
-        if (display.description && display.description !== display.mod) {
-          appendLobbyMetadataLine(nameTd, "Description", display.description);
+        if (display.mod && display.mod === display.description) {
+          appendLobbyMetadataLine(nameTd, "Mod / description", display.mod);
+        } else {
+          if (display.mod) appendLobbyMetadataLine(nameTd, "Mods", display.mod);
+          if (display.description) {
+            appendLobbyMetadataLine(nameTd, "Description", display.description);
+          }
         }
         row.appendChild(nameTd);
 
@@ -2869,9 +2898,9 @@
         const tags = document.createElement("div");
         tags.className = "tags";
 
-        if (meta.password === "1") {
+        if (password === "1" || password.toLowerCase() === "true") {
           tags.appendChild(makeBadge("Password", "badge-warn"));
-        } else if (meta.password === "0") {
+        } else if (password === "0" || password.toLowerCase() === "false") {
           tags.appendChild(makeBadge("Open", "badge-ok"));
         }
 
@@ -2902,28 +2931,20 @@
         const versionText = document.createElement("div");
         versionText.className = "row-compact";
         versionText.textContent = display.version || "-";
+        versionText.title = display.version;
         versionTd.appendChild(versionText);
         row.appendChild(versionTd);
 
         // 6. Checksum
         const checksumTd = document.createElement("td");
         checksumTd.className = "checksum-cell";
-        const rawChecksum = meta.checksum || "";
-        if (!rawChecksum) {
+        if (!display.checksum) {
           checksumTd.classList.add("mono");
           checksumTd.textContent = "-";
         } else {
-          const parts = rawChecksum.split("|");
-          if (parts.length >= 2 && /^[0-9a-f]{4,}$/i.test(parts[1])) {
-            const shortCode = parts[1].slice(-4);
-            const shortBadge = makeBadge(shortCode, "badge-blue");
-            shortBadge.classList.add("mono", "checksum-short");
-            checksumTd.appendChild(shortBadge);
-          }
-          const fullDiv = document.createElement("div");
-          fullDiv.className = "checksum-full row-compact";
-          fullDiv.textContent = rawChecksum;
-          checksumTd.appendChild(fullDiv);
+          const checksumBadge = makeBadge(display.checksum, "badge-blue");
+          checksumBadge.classList.add("mono", "checksum-short");
+          checksumTd.appendChild(checksumBadge);
         }
         row.appendChild(checksumTd);
 
@@ -2932,7 +2953,7 @@
         idTd.className = "mono";
         const joinLink = makeJoinLobbyLink(
           lobby.lobby_id,
-          lobby.host_steam_id || meta.CSTEAMID
+          lobby.host_steam_id || lobbySteamId
         );
         if (joinLink) {
           joinLink.classList.add("row-compact");
@@ -2948,7 +2969,7 @@
         // 8. Host Steam profile
         const hostTd = document.createElement("td");
         hostTd.className = "mono";
-        const hostSteamId = lobby.host_steam_id || meta.CSTEAMID;
+        const hostSteamId = lobby.host_steam_id || lobbySteamId;
         const hostLink = makeSteamProfileLink(hostSteamId);
         if (hostLink) {
           hostLink.classList.add("row-compact");
@@ -3257,13 +3278,15 @@
 
       const metadata = data.metadata || {};
       const display = getLobbyMetadataDisplay(metadata);
+      const sameModDescription = display.mod && display.mod === display.description;
       const displayEntries = [
-        ["Mods", display.mod],
-        ["Description", display.description === display.mod ? "" : display.description],
+        ["Mod / description", sameModDescription ? display.mod : ""],
+        ["Mods", sameModDescription ? "" : display.mod],
+        ["Description", sameModDescription ? "" : display.description],
         ["Status", display.status],
         ["Tag", display.tag],
         ["Version", display.version],
-        ["Checksum", metadata.checksum]
+        ["Checksum", display.checksum]
       ].filter(([, value]) => typeof value === "string" && value.trim());
       if (displayEntries.length > 0) {
         const grid = document.createElement("div");

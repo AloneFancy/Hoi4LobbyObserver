@@ -120,7 +120,9 @@ into a public online web application with **Sign in through Steam**.
   probes, metrics for Steam query latency, active lobby counts, and error rates.
 - [ ] **Deployment & packaging:**
   - Containerize the web tier (`Dockerfile` + `docker-compose.yml`).
-  - Keep proprietary `steam_api64.dll` out of public repositories and images
-    unless permitted by Valve's Steamworks SDK license terms.
+  - Keep Valve's runtime out of public repositories, images, and artifacts.
+    Privately provision the required runtime to a supported Windows/macOS
+    collector host (with Steam running there) in accordance with the SDK
+    license; a Linux container cannot run the current collector.
   - Configure `.env.example` (`PUBLIC_BASE_URL`, `SESSION_SECRET`,
     `STEAM_WEB_API_KEY`, `REDIS_URL`, `POLL_INTERVAL_SECONDS`).

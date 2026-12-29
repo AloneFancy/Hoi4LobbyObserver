@@ -18,12 +18,63 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import main
+from parser import parse_lobby
 from steam_game import SteamGameError
 from steam_client import SteamClient, SteamworksError, _parse_game_server_ip
 from web_server import LobbyHTTPServer, LobbyService
 
 
 class LobbyNetworkMetadataTests(unittest.TestCase):
+    def test_parser_accepts_every_steam_metadata_field_and_preserves_values(self) -> None:
+        source = SimpleNamespace(
+            get_lobby_id=Mock(return_value=123),
+            get_lobby_owner=Mock(return_value=76561198000000001),
+            get_lobby_member_count=Mock(return_value=3),
+            get_lobby_member_limit=Mock(return_value=8),
+            get_lobby_data_count=Mock(return_value=6),
+            get_lobby_data_by_index=Mock(
+                side_effect=[
+                    ("name", "Multiplayer room"),
+                    ("mods", "Kaiserreich"),
+                    ("status", "RUNNING;JOINING;TAG"),
+                    ("version", "1.16.9"),
+                    ("checksum", "checksum|abcdef12"),
+                    ("CSteamID", "76561198000000001"),
+                ]
+            ),
+        )
+
+        lobby = parse_lobby(source, 0)
+
+        self.assertEqual(lobby.lobby_id, 123)
+        self.assertEqual(lobby.current_players, 3)
+        self.assertEqual(lobby.max_players, 8)
+        self.assertEqual(lobby.host_steam_id, 76561198000000001)
+        self.assertEqual(
+            lobby.metadata,
+            {
+                "name": "Multiplayer room",
+                "mods": "Kaiserreich",
+                "status": "RUNNING;JOINING;TAG",
+                "version": "1.16.9",
+                "checksum": "checksum|abcdef12",
+                "CSteamID": "76561198000000001",
+            },
+        )
+
+    def test_parser_rejects_inconsistent_steam_lobby_counts(self) -> None:
+        source = SimpleNamespace(
+            get_lobby_id=Mock(return_value=123),
+            get_lobby_owner=Mock(return_value=0),
+            get_lobby_member_count=Mock(return_value=9),
+            get_lobby_member_limit=Mock(return_value=8),
+            get_lobby_data_count=Mock(return_value=0),
+            get_lobby_data_by_index=Mock(),
+        )
+
+        with self.assertRaisesRegex(ValueError, "exceeds its limit"):
+            parse_lobby(source, 0)
+
     def test_friend_lobby_metadata_keeps_every_steam_field(self) -> None:
         client = SteamClient.__new__(SteamClient)
         client._matchmaking = object()

@@ -1,2 +1,4 @@
-# Uses only the Python standard library. Place the official platform Steamworks
-# runtime beside these files: steam_api64.dll (Windows) or libsteam_api.dylib (macOS).
+# Python dependencies: standard library only.
+# Steam collection also needs Valve's official runtime, provisioned separately:
+# steam_api64.dll (Windows) or libsteam_api.dylib (macOS). Do not commit or
+# publish it; private deployments must supply it beside the app or in its working directory.

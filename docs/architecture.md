@@ -170,8 +170,12 @@ category or evaluate unbookmarked players.
   directly as a production service. Hosted mode does not change the local
   Steamworks requirement for the lobby collector.
 - **Third-party runtime:** `steam_api64.dll` and `libsteam_api.dylib` are
-  proprietary Valve software; do not add them to source control or redistribute
-  them without permission.
+  proprietary Valve software. Keep them out of public source repositories,
+  images, and release artifacts. Each private Windows/macOS deployment must
+  provision its matching runtime separately beside the executable/application
+  or in its working directory, subject to Valve's SDK license terms. This does
+  not make Linux containers supported; the collector also requires Steam on the
+  same host.
 
 ## Testing and packaging
 
@@ -185,9 +189,9 @@ python -m unittest discover -s tests -v
 
 The project targets Python 3.11+ and has no runtime package dependencies.
 Standalone packaging is configured by `build_standalone.ps1`,
-`build_standalone.sh`, and the PyInstaller spec files. Release packaging
-excludes the proprietary Steamworks runtime; users supply the official runtime
-for their platform locally.
+`build_standalone.sh`, and the PyInstaller spec files. Public release packaging
+excludes the proprietary Steamworks runtime; each runtime host supplies the
+official platform runtime through a separate, authorized provisioning step.
 
 ## Change-impact checklist
 

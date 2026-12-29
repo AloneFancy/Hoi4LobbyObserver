@@ -26,7 +26,12 @@ OpenID must be able to redirect to it. Do not expose the development HTTP
 server directly as a production service.
 
 The hosted lobby collector requires a Windows or macOS host with Steam
-running, signed in, and the matching official Steamworks runtime available.
+running, signed in, and the matching official Steamworks runtime available on
+the same host. The runtime is not included in public source or release assets;
+privately provision it from an authorized source beside the application or in
+its working directory. Do not bake it into a public container image. This
+collector does not support Linux containers, and adding the Windows/macOS
+library to one does not provide the required platform support or Steam client.
 That host account is not used to read visitors' friends.
 
 ## Pair a visitor's companion

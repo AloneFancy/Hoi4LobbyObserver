@@ -31,6 +31,14 @@ On macOS, run from Terminal:
 python3 main.py --open
 ```
 
+The Steamworks runtime is required at runtime but is not part of this public
+repository or its release downloads. For a private deployment, provision it
+separately from an authorized source and place or mount it beside the
+application (or in its working directory); do not bake it into a public image
+or publish it in an artifact. The collector currently supports Windows and
+macOS only and requires the Steam desktop client running on the same host, so a
+Linux container is not supported just by adding the DLL or dylib.
+
 By default, the monitor uses `http://127.0.0.1:8000`. If port 8000 is occupied,
 it selects an available port and prints the URL. See the [installation guide](docs/installation.md)
 for the full setup and configuration steps.
@@ -112,10 +120,11 @@ python -m unittest discover -s tests -v
 ## License and disclaimer
 
 The source code and web UI are under the [MIT License](LICENSE). Steamworks
-runtime files are proprietary to Valve and are not included in releases; obtain
-them from the official Steamworks SDK and follow its license terms. This is an
-unofficial community tool, not affiliated with or endorsed by Paradox
-Interactive or Valve.
+runtime files are proprietary to Valve and are not included in public releases.
+Obtain them from the official Steamworks SDK and follow its license terms.
+Private deployment still needs to provide the appropriate runtime separately.
+This is an unofficial community tool, not affiliated with or endorsed by
+Paradox Interactive or Valve.
 
 ### Steam actions and lobby data
 

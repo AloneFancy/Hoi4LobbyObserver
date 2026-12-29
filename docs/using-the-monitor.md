@@ -15,6 +15,12 @@ Steam does not expose to lobby-list search cannot be collected.
 - Filter by name, mod, description, version, status, tag, checksum, `CSteamID`,
   access, or open slots. The table separates the lobby status, tag, and game
   version instead of showing the compound Steam `status` value as one field.
+  HOI4's four-character game checksum is read from the trailing parentheses in
+  the version string; the separate raw `checksum` metadata remains available
+  under **Raw Meta** and is not treated as that game checksum.
+- Steam may publish identical long strings for `mod` and `desc`. The table and
+  inspection summary show that value once as **Mod / description**; individual
+  mod names are not inferred when Steam provides no delimiters.
 - Lobby inspection shows normalized metadata fields separately; its **Raw
   metadata** disclosure and **Raw Meta** in the table show the original Steam
   key/value pairs.
