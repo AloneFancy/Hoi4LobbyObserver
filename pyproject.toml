@@ -12,8 +12,15 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-hoi4lobby = "main:main"
-hoi4lobby-companion = "companion:run"
+hoi4lobby = "hoi4lobby.app:main"
+hoi4lobby-companion = "hoi4lobby.companion:run"
 
 [tool.setuptools]
-py-modules = ["companion", "main", "parser", "steam_client", "web_auth", "web_server"]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["hoi4lobby*"]
+
+[tool.setuptools.package-data]
+hoi4lobby = ["static/index.html", "static/dashboard.css", "static/dashboard.js", "static/assets/*.ico", "static/assets/*.png"]

@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>__GAME_NAME__ Lobby Monitor</title>
+  <link rel="icon" href="assets/undead_cowboy_favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="assets/dashboard.css">
+</head>
+<body data-game-name="__GAME_NAME__" data-app-id="__APP_ID__">
+  <div class="container">
+    <div class="workspace" id="workspace">
+      <aside class="bookmark-sidebar" id="bookmarkSidebar" aria-label="Player bookmarks">
+        <div class="bookmark-sidebar-header">
+          <h2>Player bookmarks <span id="bookmarkCount" class="badge badge-muted">0</span></h2>
+          <button
+            id="bookmarkSidebarToggle"
+            class="btn-ghost bookmark-sidebar-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="bookmarkSidebarContent">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M6.75 4.5h10.5c.83 0 1.5.67 1.5 1.5v14.25L12 16.5l-6.75 3.75V6c0-.83.67-1.5 1.5-1.5Z"/>
+            </svg>
+            <span id="bookmarkSidebarToggleLabel">Collapse</span>
+          </button>
+        </div>
+        <div id="bookmarkSidebarContent">
+          <p class="bookmark-sidebar-intro">
+            Saved only in this browser profile; categories are personal impressions.
+          </p>
+          <form id="playerBookmarkForm" class="bookmark-form">
+            <label>
+              SteamID64
+              <input
+                id="bookmarkSteamId"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                maxlength="17"
+                placeholder="17-digit Steam ID"
+                required>
+            </label>
+            <label>
+              Display name <span>(optional)</span>
+              <input
+                id="bookmarkDisplayName"
+                type="text"
+                maxlength="80"
+                autocomplete="off"
+                placeholder="Name to show">
+            </label>
+            <label>
+              Category
+              <select id="bookmarkCategory" required></select>
+            </label>
+            <button class="btn-primary" type="submit">Add player</button>
+          </form>
+          <details class="bookmark-category-guide">
+            <summary>Category guide</summary>
+            <ul id="bookmarkCategoryGuide"></ul>
+          </details>
+          <p id="bookmarkStatus" class="bookmark-status" role="status" aria-live="polite"></p>
+          <div id="bookmarkList"></div>
+        </div>
+      </aside>
+      <div class="app-main">
+    <header>
+      <div class="brand">
+        <img class="brand-logo" src="assets/undead_cowboy_logo.png" alt="Undead Cowboy">
+        <div class="title-group">
+          <h1>
+            <button
+              id="gameConfigToggle"
+              class="game-title-button"
+              type="button"
+              aria-label="Choose game (currently __GAME_NAME__)"
+              aria-expanded="false"
+              aria-controls="gameConfigPanel">
+              __GAME_NAME__
+              <svg
+                class="game-title-icon"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true">
+                <path d="m10.75 2.25 3 3L6 13H3v-3zM9 4l3 3"/>
+              </svg>
+            </button>
+            Lobby Monitor
+            <span class="appid-pill">AppID __APP_ID__</span>
+          </h1>
+          <p class="subtitle">Worldwide Steamworks matchmaking lobby browser</p>
+          <div id="gameConfigPanel" class="game-config" hidden>
+            <p class="game-config-help">
+              Current: __GAME_NAME__ (AppID __APP_ID__). Saving closes running supported games, restarts the monitor, and asks Steam to launch the selected installed game. If Steamworks cannot start the selection, it resets to Hearts of Iron IV.
+            </p>
+            <form id="gameConfigForm" class="game-config-form">
+              <label for="gamePresetSelect">
+                Game
+                <select id="gamePresetSelect" required>
+                  <option value="">Choose a game...</option>
+                  <option value="hoi4">Hearts of Iron IV</option>
+                  <option value="eu4">Europa Universalis IV</option>
+                  <option value="eu5">Europa Universalis V</option>
+                  <option value="victoria3">Victoria 3</option>
+                  <option value="northgard">Northgard</option>
+                  <option value="custom">Other game (enter AppID)</option>
+                </select>
+              </label>
+              <div id="customGameFields" class="game-config-custom" hidden>
+                <label for="customGameName">
+                  Game name
+                  <input id="customGameName" type="text" maxlength="100" autocomplete="off">
+                </label>
+                <label for="customGameAppId">
+                  Steam AppID
+                  <input id="customGameAppId" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="10" autocomplete="off">
+                </label>
+              </div>
+              <button id="saveGameConfigButton" class="btn-primary" type="submit">Save game</button>
+            </form>
+            <p id="gameConfigStatus" class="game-config-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+      <div class="refresh-controls">
+        <label class="control-box" for="autoRefreshSelect">
+          Auto-refresh
+          <select id="autoRefreshSelect">
+            <option value="0">Off</option>
+            <option value="10">10s</option>
+            <option value="20" selected>20s</option>
+            <option value="30">30s</option>
+            <option value="60">60s</option>
+          </select>
+          <span id="countdownText" class="mono"></span>
+        </label>
+        <button id="refreshBtn" class="btn-primary" type="button">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="refreshBtnLabel">Refresh Now</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="banner" role="alert"></div>
+    <div id="joinStatus" class="banner" role="status" aria-live="polite"></div>
+
+    <section class="stats-grid" aria-label="Summary">
+      <div class="stat-card">
+        <div class="stat-label">Status</div>
+        <div class="stat-value"><span id="statusBadge" class="badge badge-muted">Loading...</span></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Lobbies Shown</div>
+        <div class="stat-value" id="lobbiesCount">-</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Players in View</div>
+        <div class="stat-value" id="playersCount">-</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Last Updated</div>
+        <div class="stat-value" id="lastUpdated">-</div>
+      </div>
+    </section>
+
+    <section class="room-inspect-card" aria-label="Steam friends playing __GAME_NAME__">
+      <div class="friend-presence-header">
+        <strong>Friends playing __GAME_NAME__</strong>
+        <button id="friendLobbiesButton" class="btn-primary" type="button" hidden>
+          Check friends
+        </button>
+      </div>
+      <p class="friend-presence-help">
+        Shows friends visible to Steam. This never joins a lobby; details appear only when shared.
+      </p>
+      <div id="friendAuthControls" class="friend-auth-controls" hidden>
+        <span id="friendAuthStatus" class="friend-auth-status" role="status"></span>
+        <a id="steamLoginLink" class="btn-ghost" href="/auth/steam/login" hidden>Sign in with Steam</a>
+        <button id="companionPairButton" class="btn-ghost" type="button" hidden>Pair this PC</button>
+        <button id="companionDisconnectButton" class="btn-ghost" type="button" hidden>Disconnect PC</button>
+        <button id="steamLogoutButton" class="btn-ghost" type="button" hidden>Sign out to switch account</button>
+      </div>
+      <div id="friendPairingInstructions" class="friend-pairing-instructions" hidden>
+        <p>On the PC running Steam, open PowerShell in the app folder and run:</p>
+        <div class="friend-pairing-command-box">
+          <pre><code id="friendPairingCommand" class="mono"></code></pre>
+          <button id="friendPairingCopyButton" class="btn-ghost" type="button">Copy command</button>
+        </div>
+        <p id="friendPairingExpiry"></p>
+        <span id="friendPairingCopyStatus" class="friend-pairing-command-status" role="status" aria-live="polite"></span>
+      </div>
+      <div id="friendLobbiesResult" class="room-inspect-result" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="room-inspect-card" aria-label="Find a public lobby from a Steam profile">
+      <div class="room-inspect-header">
+        <strong>Find a public lobby by Steam profile</strong>
+        <button
+          id="profileJoinGameToggle"
+          class="btn-ghost"
+          type="button"
+          aria-expanded="true"
+          aria-controls="profileJoinGameContent">Collapse</button>
+      </div>
+      <div id="profileJoinGameContent">
+        <form id="profileJoinGameForm" class="room-inspect-form">
+          <input
+            id="profileJoinGameSteamId"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]{17}"
+            maxlength="17"
+            autocomplete="off"
+            aria-label="SteamID64"
+            placeholder="Enter 17-digit SteamID64"
+            required>
+          <button id="profileJoinGameButton" class="btn-primary" type="submit">
+            Find JOIN GAME link
+          </button>
+        </form>
+        <p class="room-inspect-help">
+          Checks the public Steam Community profile for a JOIN GAME link to __GAME_NAME__.
+          No Steam sign-in or profile credentials are requested.
+        </p>
+        <div id="profileJoinGameResult" class="room-inspect-result" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="room-inspect-card" aria-label="Inspect lobby by ID">
+      <div class="room-inspect-header">
+        <strong>Inspect a lobby by room ID</strong>
+        <button
+          id="roomInspectToggle"
+          class="btn-ghost"
+          type="button"
+          aria-expanded="true"
+          aria-controls="roomInspectContent">Collapse</button>
+      </div>
+      <div id="roomInspectContent">
+        <form id="roomInspectForm" class="room-inspect-form">
+          <input
+            id="roomIdInput"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            aria-label="Lobby room ID"
+            placeholder="Enter lobby room ID">
+          <button id="roomInspectButton" class="btn-primary" type="submit">Join to inspect</button>
+          <button id="roomConnectButton" class="btn-ghost" type="button" disabled>
+            Connect in HOI4
+          </button>
+        </form>
+        <p class="room-inspect-help">
+          This temporarily joins the lobby to read its metadata and members, then leaves.
+          Other members may briefly see your account. Steam access restrictions still apply.
+          Use <strong>Connect in HOI4</strong> to ask Steam to launch the game or deliver a join request
+          to a running client. The game may need time to connect. If an IPv4 host address is advertised,
+          the inspection also sends one ICMP ping after leaving; that is not the game's session RTT.
+        </p>
+        <div id="roomInspectResult" class="room-inspect-result" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="toolbar" aria-label="Filters">
+      <div class="search-wrap">
+        <input id="searchInput" type="search" placeholder="Search name, mod, version, checksum, or CSteamID...">
+      </div>
+      <div class="filter-group" aria-label="Status and access filters">
+        <label>
+          Status:
+          <select id="statusFilter">
+            <option value="all">Any status</option>
+            <option value="missing">No status</option>
+          </select>
+        </label>
+        <label>
+          Access:
+          <select id="accessFilter">
+            <option value="all">Any access</option>
+            <option value="open">Open</option>
+            <option value="password">Password</option>
+            <option value="unknown">Unknown</option>
+          </select>
+        </label>
+        <label class="checkbox-label">
+          <input id="hasSlotsCheckbox" type="checkbox">
+          Has open slots
+        </label>
+        <label class="checkbox-label">
+          <input id="hideEmptyMetaCheckbox" type="checkbox">
+          Has metadata
+        </label>
+        <label>
+          Sort:
+          <select id="sortSelect">
+            <option value="players_desc">Players (high to low)</option>
+            <option value="players_asc">Players (low to high)</option>
+            <option value="name_asc">Name (A to Z)</option>
+            <option value="capacity_desc">Capacity (high to low)</option>
+          </select>
+        </label>
+      </div>
+    </section>
+    <p class="lobby-search-limit-note">
+      Steam returns at most 50 lobbies per search. Invisible-type lobbies are included when searchable;
+      private and friends-only lobbies are not available through this search.
+    </p>
+
+    <main class="table-card">
+      <div class="table-scroll">
+        <table>
+          <colgroup>
+            <col class="lobby-column">
+            <col class="players-column">
+            <col class="status-column">
+            <col class="tag-column">
+            <col class="version-column">
+            <col class="checksum-column">
+            <col class="id-column">
+            <col class="host-column">
+            <col class="actions-column">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Lobby</th>
+              <th>Players</th>
+              <th>Status &amp; Access</th>
+              <th>Tag</th>
+              <th>Version</th>
+              <th>Checksum</th>
+              <th>Lobby ID</th>
+              <th>Host</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="lobbyTableBody">
+            <tr>
+              <td colspan="8" class="empty-state">Querying Steamworks lobbies...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <nav id="lobbyPagination" class="pagination-controls" aria-label="Lobby result pages" hidden>
+        <span id="lobbyPaginationSummary" aria-live="polite"></span>
+        <div>
+          <button id="lobbyPreviousPage" class="btn-ghost" type="button">Previous</button>
+          <button id="lobbyNextPage" class="btn-ghost" type="button">Next</button>
+        </div>
+      </nav>
+    </main>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/dashboard.js"></script>
+</body>
+</html>

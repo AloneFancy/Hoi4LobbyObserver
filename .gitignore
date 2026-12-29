@@ -8,7 +8,6 @@ steam_api64.dll
 libsteam_api.dylib
 *.exe
 Makefile
-tests/
 .env
 .vscode/
 .claude/

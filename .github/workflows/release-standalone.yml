@@ -20,6 +20,10 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Run test suite
+        shell: pwsh
+        run: python -m unittest discover -s tests -v
+
       - name: Build standalone folder
         shell: pwsh
         run: .\build_standalone.ps1
@@ -31,6 +35,12 @@ jobs:
           $steamDll = Join-Path $bundle "steam_api64.dll"
           if (Test-Path $steamDll) {
             Remove-Item -LiteralPath $steamDll -Force
+          }
+
+          $forbiddenRuntime = Get-ChildItem -LiteralPath $bundle -Recurse -File |
+            Where-Object { $_.Name -in @("steam_api64.dll", "libsteam_api.dylib") }
+          if ($forbiddenRuntime) {
+            throw "A proprietary Steamworks runtime remains in the Windows bundle."
           }
 
           $assetDir = Join-Path $env:GITHUB_WORKSPACE "dist\release-assets"
@@ -59,6 +69,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Run test suite
+        run: python -m unittest discover -s tests -v
+
       - name: Build universal2 standalone folder
         env:
           HOI4LOBBY_TARGET_ARCH: universal2
@@ -70,6 +83,10 @@ jobs:
           runtime="${bundle}/libsteam_api.dylib"
           if [[ -f "$runtime" ]]; then
             rm -f "$runtime"
+          fi
+          if find "$bundle" -type f \( -name "steam_api64.dll" -o -name "libsteam_api.dylib" \) -print -quit | grep -q .; then
+            echo "A proprietary Steamworks runtime remains in the macOS bundle." >&2
+            exit 1
           fi
 
           mkdir -p "${GITHUB_WORKSPACE}/dist/release-assets"

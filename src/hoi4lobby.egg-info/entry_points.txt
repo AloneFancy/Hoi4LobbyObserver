@@ -1,0 +1,3 @@
+[console_scripts]
+hoi4lobby = hoi4lobby.app:main
+hoi4lobby-companion = hoi4lobby.companion:run

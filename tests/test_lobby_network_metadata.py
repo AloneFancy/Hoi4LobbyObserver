@@ -710,7 +710,7 @@ class GameConfigIntegrationTests(unittest.TestCase):
         service = cast(
             LobbyService,
             SimpleNamespace(
-                index_path=project_root / "static" / "index.html",
+                index_path=project_root / "src" / "hoi4lobby" / "static" / "index.html",
                 game_name="Example </script>",
                 app_id=12345,
             ),
@@ -726,7 +726,10 @@ class GameConfigIntegrationTests(unittest.TestCase):
             ) as response:
                 health = json.loads(response.read())
 
-            self.assertIn("const GAME_NAME = \"Example \\u003c/script>\";", page)
+            self.assertIn(
+                'body data-game-name="Example &lt;/script&gt;" data-app-id="12345"',
+                page,
+            )
             self.assertIn("Current: Example &lt;/script&gt; (AppID 12345).", page)
             self.assertIn('id="gameConfigToggle"', page)
             self.assertIn('id="gameConfigPanel" class="game-config" hidden', page)

@@ -16,15 +16,15 @@ sign-in sessions, pairing codes, and companion snapshots live in process memory.
 
 | Component | Responsibility |
 | --- | --- |
-| `main.py` | CLI entry point; reads arguments, creates services, starts HTTP serving, and closes resources. |
-| `web_server.py` — `LobbyService` | Owns one `SteamClient`, serializes Steam operations through a dedicated worker queue, shares cached lobby snapshots, and retains short-lived profile results. |
-| `web_server.py` — HTTP server/handler | Serves the API and static UI, validates HTTP inputs, applies local-request restrictions to local presence/profile lookups, and delegates operations to services. |
-| `steam_client.py` — `SteamClient` | Windows/macOS `ctypes` boundary for the platform Steamworks runtime (`steam_api64.dll` or `libsteam_api.dylib`): initialization/shutdown, callback pumping, lobby and friend queries, profile data, joins, and inspection. |
-| `steam_game.py` | Finds installed Steam libraries, requests graceful closure of supported Windows game processes, and asks Steam to launch the selected installed game during a game switch. On macOS, Steam launches through its `steam://run/` URL handler and running games remain open. |
-| `parser.py` | Converts Steam lobby source data into immutable `LobbyInfo` values and serializable JSON-ready dictionaries. |
-| `web_auth.py` — `HostedFriendService` | Optional OpenID verification, signed in-memory sessions, CSRF checks, expiring one-use pairing, and private companion snapshot relay/sanitization. |
-| `companion.py` | Runs beside the visitor's Steam client; reads visible friend presence for the paired web session or, in explicit host mode, publishes a temporary Steam relay-location marker for friends. |
-| `static/index.html` | Browser UI, client-side filtering/rendering, and per-browser player bookmarks. It talks to the HTTP API and does not call Steamworks itself. |
+| `src/hoi4lobby/app.py` | CLI entry point; reads arguments, creates services, starts HTTP serving, and closes resources. |
+| `src/hoi4lobby/web_server.py` — `LobbyService` | Owns one `SteamClient`, serializes Steam operations through a dedicated worker queue, shares cached lobby snapshots, and retains short-lived profile results. |
+| `src/hoi4lobby/web_server.py` — HTTP server/handler | Serves the API and static UI, validates HTTP inputs, applies local-request restrictions to local presence/profile lookups, and delegates operations to services. |
+| `src/hoi4lobby/steam_client.py` — `SteamClient` | Windows/macOS `ctypes` boundary for the platform Steamworks runtime (`steam_api64.dll` or `libsteam_api.dylib`): initialization/shutdown, callback pumping, lobby and friend queries, profile data, joins, and inspection. |
+| `src/hoi4lobby/steam_game.py` | Finds installed Steam libraries, requests graceful closure of supported Windows game processes, and asks Steam to launch the selected installed game during a game switch. On macOS, Steam launches through its `steam://run/` URL handler and running games remain open. |
+| `src/hoi4lobby/parser.py` | Converts Steam lobby source data into immutable `LobbyInfo` values and serializable JSON-ready dictionaries. |
+| `src/hoi4lobby/web_auth.py` — `HostedFriendService` | Optional OpenID verification, signed in-memory sessions, CSRF checks, expiring one-use pairing, and private companion snapshot relay/sanitization. |
+| `src/hoi4lobby/companion.py` | Runs beside the visitor's Steam client; reads visible friend presence for the paired web session or, in explicit host mode, publishes a temporary Steam relay-location marker for friends. |
+| `src/hoi4lobby/static/index.html`, `dashboard.css`, `dashboard.js` | Browser document, styling, and client behavior. The UI talks to the HTTP API and does not call Steamworks itself. |
 | `steam_appid.txt`, `game_name.txt` | Runtime game configuration. `steam_client.py` reads these next to the selected application/config directory; the local-only game picker updates them and restarts the monitor. |
 | `build_standalone.ps1`, `build_standalone.sh`, `*.spec` | Build and packaging configuration for the Windows and macOS standalone applications. |
 

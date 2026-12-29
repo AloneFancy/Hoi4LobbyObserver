@@ -6,11 +6,15 @@ project_root = Path(SPECPATH)
 target_arch = os.environ.get("HOI4LOBBY_TARGET_ARCH")
 
 a = Analysis(
-    [str(project_root / "companion.py")],
-    pathex=[str(project_root)],
+    [str(project_root / "src" / "hoi4lobby" / "companion.py")],
+    pathex=[str(project_root / "src")],
     binaries=[],
     datas=[],
-    hiddenimports=["companion", "parser", "steam_client"],
+    hiddenimports=[
+        "hoi4lobby.companion",
+        "hoi4lobby.parser",
+        "hoi4lobby.steam_client",
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
