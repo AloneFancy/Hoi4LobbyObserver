@@ -43,7 +43,9 @@ class SteamGameTests(unittest.TestCase):
             )
 
         self.assertIsNotNone(installation)
-        self.assertEqual(installation.install_directory, install_directory)
+        self.assertTrue(
+            installation.install_directory.samefile(install_directory)
+        )
         self.assertEqual(installation.steam_root, steam_root.resolve())
 
     def test_launch_requests_steam_applaunch_for_installed_game(self) -> None:
