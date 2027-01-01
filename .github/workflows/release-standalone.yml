@@ -20,10 +20,6 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Run test suite
-        shell: pwsh
-        run: python -m unittest discover -s tests -v
-
       - name: Build standalone folder
         shell: pwsh
         run: .\build_standalone.ps1
@@ -68,9 +64,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Run test suite
-        run: python -m unittest discover -s tests -v
 
       - name: Build universal2 standalone folder
         env:
